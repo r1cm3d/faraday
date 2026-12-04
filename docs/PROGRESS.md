@@ -1,0 +1,68 @@
+# Faraday Progress Tracker
+
+This document defines how project completion is measured and records how the numbers change over time. The live summary table lives in [`README.md`](../README.md#-project-status); the evidence behind each score lives in [`GAP_ANALYSIS.md`](GAP_ANALYSIS.md).
+
+## Method
+
+Completion is measured with **weighted, acceptance-based scoring**, not phase checkboxes or lines of code. A phase can be mostly written and still mostly unvalidated, so the project reports two numbers:
+
+- **Built** — the feature exists in some form.
+- **Done** — acceptance criteria are met and evidence exists (unit test, emulator run, integration test, or hardware validation).
+
+```text
+built = Σ (weight × implemented_score)
+done  = Σ (weight × validated_score)
+```
+
+Weights are fixed and sum to 100%. They reflect risk and importance, not effort. Protocol correctness and write safety carry the most weight because mistakes there can damage a vehicle.
+
+## Score rubric
+
+| Score | Meaning |
+|---:|---|
+| 0% | Not started |
+| 25% | Design or scaffold only |
+| 50% | Partial implementation, happy path incomplete |
+| 75% | Implemented and unit/emulator-tested |
+| 100% | Acceptance criteria met; integration-tested; hardware-validated where required; documented |
+
+### Status mapping
+
+| Symbol | Range |
+|---|---|
+| ✅ Done | 90–100% validated |
+| 🟡 Implemented | 60–89% built, partial validation |
+| 🟠 Partial | 25–59% built |
+| 🔴 Missing | 0–24% built |
+
+## Workstreams and definitions of done
+
+| Workstream | Weight | Done means |
+|---|---:|---|
+| J1979 / OBD-II | 12% | All advertised modes and PIDs return correct values; DTCs carry descriptions; multi-ECU responses handled; CAN bus initialized per command; emulator tests pass |
+| UDS services | 12% | `0x10`/`0x19`/`0x22`/`0x27`/`0x2E`/`0x3E` implemented with keepalive, `0x78` retry, sub-function echo checks, and correct bus selection; validated on hardware |
+| ISO-TP transport | 10% | TX honours flow control (BS/STmin, WAIT, overflow); extended addressing supported; 1–4095-byte property tests pass |
+| Link / adapters / CAN switching | 8% | Adapter capabilities probed; generic ELM327 and SocketCAN paths work; STN sequence validated; bus selection automatic |
+| As-built model and catalog | 12% | Multi-bit/byte fields encode and decode correctly; catalog validated per module; checksums handled; diff and raw output available |
+| Write safety and security access | 15% | Real seed/key validated; KOEO/voltage/DTC preconditions enforced; full-module snapshot; read-back verification; atomic rollback; restore whitelist |
+| CLI and profiles | 8% | All documented commands and options exist; profile apply is atomic and VIN-checked; output formats selectable |
+| TUI diagnostics | 8% | Adapter initialized; all tabs polled; every advertised field populated; export/help/persistence implemented; errors surfaced; tests exist |
+| Emulator | 5% | Multi-frame requests, `0x27`/`0x2E` writes, session and security state, fault injection, configurable scenarios |
+| Tests / CI / hardware validation | 6% | CLI/TUI/integration suites; CI runs fmt, clippy, tests, docs; HIL validation recorded; fixtures committed |
+| Docs and packaging | 4% | Docs match the shipped CLI; phase claims accurate; release and packaging path defined |
+
+## Score history
+
+| Date | Commit | Built | Done | Notes |
+|---|---|---:|---:|---|
+| 2026-12-04 | `5b52e5f` | 60% | 36% | Initial weighted baseline. Read paths work against `faraday-emu`; write path experimental. |
+
+## Rules for updating
+
+1. Never mark a workstream complete from code presence alone.
+2. Record the commit hash and date with every change.
+3. Never move an item above 75% without an automated or emulator test.
+4. Never move a write-path item to 100% without real-vehicle validation and rollback proof.
+5. Cap partial implementations at 50% unless the happy path is complete and tested.
+6. When a score changes, add a row to the history table and update the README summary.
+7. Keep `GAP_ANALYSIS.md` as the evidence source; this document only tracks scores.

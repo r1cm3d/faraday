@@ -15,6 +15,62 @@ Named in tribute to Michael Faraday, whose work on electromagnetism underpins al
 - **Scriptable operations** — Replace manual FORScan workflows with version-controllable CLI commands
 - **Reusable library** — Produce a decoupled `faraday-core` library for other projects
 
+## 📊 Project Status
+
+**Last reviewed:** 2026-12-04
+**Method:** weighted, acceptance-criteria completion — not lines of code.
+
+Two numbers are tracked:
+
+- **Built** — the feature exists in some form.
+- **Done** — acceptance criteria are met and evidence exists (tests, emulator runs, hardware validation).
+
+The honest headline is **Done**. “Built” is useful context for how much work is written but not yet trustworthy.
+
+| Workstream | Weight | Built | Done | Main remaining work |
+|---|---:|---:|---:|---|
+| J1979 / OBD-II | 12% | 75% | 60% | Modes 02/05/06/08, Mode 09 CalID/CVN, DTC descriptions, multi-ECU responses, CAN-bus init |
+| UDS services | 12% | 75% | 40% | TesterPresent keepalive, `0x78` retry, bus selection, `0x19`, hardware validation |
+| ISO-TP transport | 10% | 70% | 45% | TX flow-control handling, WAIT/overflow, 1–4095-byte property tests, extended addressing |
+| Link / adapters / CAN switching | 8% | 55% | 25% | Generic ELM327, SocketCAN/BT, real STN validation, bus init on every command |
+| As-built model and catalog | 12% | 35% | 20% | Multi-bit/byte fields, validated catalog, checksums, diff/format output |
+| Write safety and security access | 15% | 50% | 20% | Real seed/key, KOEO/voltage checks, full snapshots, read-back verification, rollback, restore whitelist |
+| CLI and profiles | 8% | 80% | 55% | Fix multi-bit profile writes, VIN guard, atomic apply, HVAC/`ecu-info`/output formats |
+| TUI diagnostics | 8% | 65% | 35% | Adapter connect, background polling, missing fields, export/help/persistence, error propagation, tests |
+| Emulator | 5% | 50% | 45% | Multi-frame requests, `0x27`/`0x2E`, session/security state, fault injection |
+| Tests / CI / hardware validation | 6% | 30% | 20% | CLI/TUI/integration tests, CI, HIL validation, fixtures |
+| Docs and packaging | 4% | 75% | 45% | Align docs with actual CLI, correct phase claims, release packaging |
+| **Total** | **100%** | **60%** | **36%** | |
+
+### Summary
+
+- **60% built** — the implementation surface exists.
+- **36% done / validated** — meets acceptance criteria with evidence.
+- **~24 percentage points** are built but not yet trustworthy.
+- **~40 percentage points** are missing or only partially implemented.
+
+> The project is approximately **60% built** and **36% validated**. The read-only path is usable; the write path is still experimental and not safe for production use.
+
+### Status legend
+
+| Symbol | Meaning |
+|---|---|
+| ✅ | Done — 90–100% validated |
+| 🟡 | Implemented — 60–89% built, partial validation |
+| 🟠 | Partial — 25–59% built |
+| 🔴 | Missing — 0–24% built |
+
+### How scores move
+
+1. An item is only “done” when its acceptance criteria are met, not when code exists.
+2. Hardware validation is a separate gate for writes, seed/key, CAN switching, and adapter initialization.
+3. An item cannot exceed 75% without an automated or emulator test.
+4. A write-path item cannot reach 100% without real-vehicle validation and rollback proof.
+5. Partial implementations are capped at 50% unless the happy path is complete and tested.
+6. Update the review date and commit hash whenever this table changes.
+
+Detailed findings behind each score live in [`docs/GAP_ANALYSIS.md`](docs/GAP_ANALYSIS.md). Score history and the full rubric are kept in [`docs/PROGRESS.md`](docs/PROGRESS.md).
+
 ## 🚗 Vehicle Support
 
 **Target Vehicle:** Ford Fusion 2017 SEL (Brazilian/Mercosur market, assembled in Hermosillo)
@@ -83,6 +139,8 @@ faraday/
 
 ## ✏️ Phase 4 Commands — Security Access + Write
 
+> 🟠 **Experimental.** The commands below exist and dry-run works, but the seed/key exchange is unvalidated and multi-bit features are encoded incorrectly. Do not use real writes on a vehicle you care about yet. See [Project Status](#-project-status).
+
 ```bash
 # Capture an as-built snapshot before making changes
 faraday --adapter /tmp/faraday-dev asbuilt snapshot --module bcm
@@ -108,13 +166,14 @@ Each write appends an entry to `~/.local/share/faraday/audit.jsonl`.
 
 ## 🛡️ Safety Features
 
-**Write Operation Safety:**
-- Mandatory snapshots before any write operation
-- Validation against known blocks in `faraday-asbuilt`
-- Block writes to programming DIDs (`F1xx`, `F0xx`)
-- `--dry-run` mode required for real writes
-- Double confirmation for configuration changes
-- Audit logging in `~/.local/share/faraday/audit.jsonl`
+**Write Operation Safety (current state):**
+- ✅ Mandatory snapshot before any write operation
+- ✅ Validation against known blocks in `faraday-asbuilt`
+- ✅ Blocks writes to programming DIDs (`F1xx`, `F0xx`)
+- ✅ Interactive confirmation, `--yes` for scripts
+- ✅ `--dry-run` previews the diff without touching the vehicle
+- ✅ Audit logging in `~/.local/share/faraday/audit.jsonl`
+- 🟠 Not yet implemented: dry-run by default / explicit `--commit`, full-module snapshots, read-back verification, restore DID whitelist, rate limiting, BUS ERROR backoff
 
 **Operational Requirements:**
 Configuration writes should only occur with:
@@ -122,52 +181,60 @@ Configuration writes should only occur with:
 - Battery voltage ≥ 12.4V
 - No active communication DTCs
 
+🟠 These preconditions are documented but **not enforced by the CLI yet**. Until they are, treat writes as experimental.
+
 ## 🗺️ Development Roadmap
 
-### Phase 1: Read-only HS-CAN (standard OBD-II) ✅
+### Phase 1: Read-only HS-CAN (standard OBD-II) 🟡
 CLI commands: `read-dtc`, `clear-dtc`, `live <pids>`, `vin`
-- **Status:** Complete and functional
+- **Status:** Working core, partial coverage
+- **Done:** `read-dtc`, `clear-dtc`, `live`, `vin` against the emulator
+- **Missing:** Modes 02/05/06/08, Mode 09 CalID/CVN, DTC descriptions, multi-ECU responses, CAN-bus init for J1979
 
-### Phase 2: UDS basics, full ISO-TP ✅
+### Phase 2: UDS basics, full ISO-TP 🟠
 CLI commands: `read-did --module <module> <did>`, `session --module <module> extended`
-- **Status:** Complete with full UDS implementation
+- **Status:** Services implemented, validation incomplete
+- **Done:** `0x10`, `0x22`, `0x27`, `0x2E`, `0x3E` paths exist; basic ISO-TP reassembly works
+- **Missing:** Real TesterPresent keepalive, `0x78` response-pending retry, CAN-bus selection for all UDS commands, TX flow control, property tests
 
-### Phase 3: MS-CAN + as-built reads ✅
+### Phase 3: MS-CAN + as-built reads 🟠
 CLI commands: `asbuilt dump --module <module>`, `asbuilt show --module <module> --feature <feature>`
-- **Status:** Complete and functional
-- **Core library:** ✅ `faraday-asbuilt` crate with full decoding and DID mapping
+- **Status:** Structure and reads work; catalog is placeholder data
+- **Core library:** 🟡 `faraday-asbuilt` decodes 3 modules with small placeholder catalogs
 - **CLI commands:** ✅ `asbuilt dump` and `asbuilt show` implemented
-- **MS-CAN support:** ✅ Automatic CAN bus switching per module
+- **MS-CAN support:** 🟡 Bus switching exists in as-built paths only; other UDS commands do not select a bus
+- **Missing:** Validated DIDs, APIM/HVAC/DSM/ABS/RCM/PAM/PSCM catalogs, checksums, diff/raw output
 
-### Phase 4: Security Access + Write ✅
+### Phase 4: Security Access + Write 🟠
 CLI commands: `asbuilt write`, `asbuilt snapshot`, `asbuilt restore`
-- **Protocol support:** ✅ UDS 0x27 (SecurityAccess) + 0x2E (WriteDataByIdentifier)
-- **Seed→key algorithm:** ✅ Ford FORScan configuration-access algorithm (requires hardware validation)
-- **Feature-level writes:** ✅ `asbuilt write --module bcm --feature drl_enabled --value true`
-- **Snapshots:** ✅ Auto-captured before each write; `asbuilt snapshot --module bcm`
-- **Rollback:** ✅ `asbuilt restore <snapshot.json>`
+- **Protocol support:** 🟡 UDS `0x27` (SecurityAccess) + `0x2E` (WriteDataByIdentifier) request paths exist
+- **Seed→key algorithm:** 🟠 XOR placeholder — **not validated on hardware**
+- **Feature-level writes:** 🟠 CLI works, but multi-bit fields are encoded incorrectly
+- **Snapshots:** 🟡 Auto-captured per affected block only, not per module
+- **Rollback:** 🟠 `asbuilt restore` works but trusts arbitrary snapshot DIDs
 - **Dry-run:** ✅ `--dry-run` shows diff without touching the vehicle
 - **Audit logging:** ✅ `~/.local/share/faraday/audit.jsonl` (JSONL, one entry per operation)
-- **Safety guards:** ✅ Programming DID block (`F0xx`/`F1xx`), interactive confirmation, `--yes` for scripts
+- **Safety guards:** 🟠 Programming DID block and confirmation exist; KOEO/voltage/DTC preconditions and read-back verification are missing
 
-### Phase 5: Polish and ergonomics ✅
+### Phase 5: Polish and ergonomics 🟡
 Live data TUI, YAML profiles, structured logging, documentation
-- **Live data TUI:** ✅ Complete (`faraday-tui` fully functional)
-- **YAML profiles:** ✅ `faraday profile apply my-fusion.yml` / `faraday profile validate`
+- **Live data TUI:** 🟡 `faraday-tui` renders, but never calls adapter `connect()` and polls only the active tab
+- **YAML profiles:** 🟡 `profile apply` / `profile validate` exist; no VIN guard, no atomic apply, multi-bit values corrupt
 - **Structured logging:** ✅ Per-command session JSONL (`~/.local/share/faraday/sessions.jsonl`) + audit log
-- **Documentation:** ✅ Complete and comprehensive
+- **Documentation:** 🟡 Extensive, but some pages describe options that do not exist
 
-### Phase 6: Comprehensive Hidden Diagnostic TUI ✅
+### Phase 6: Comprehensive Hidden Diagnostic TUI 🟠
 
 Transform `faraday-tui` from a basic 5-PID viewer into a professional multi-tab diagnostic interface covering all major vehicle systems reachable via HS-CAN and MS-CAN.
 
-#### 6.1 Multi-Tab Interface Architecture ✅
+#### 6.1 Multi-Tab Interface Architecture 🟡
 - Tab-based navigation (number keys `1`–`9`, arrow keys)
-- Real-time status bar with connection state, battery voltage, and update rate
+- Status bar with connection state and battery voltage
 - Context-sensitive help per tab
 - Pause/resume (`p`), data reset (`r`)
+- **Missing:** `?` help overlay, `e` export to JSONL, analytics persistence, status-bar update rate/data-point count, adapter initialization
 
-#### 6.2 Engine & Powertrain Dashboard ✅
+#### 6.2 Engine & Powertrain Dashboard 🟡
 Standard OBD-II extensions (PIDs `0x06`–`0x62`):
 - Short/long-term fuel trim (both banks)
 - Ignition timing advance
@@ -175,65 +242,65 @@ Standard OBD-II extensions (PIDs `0x06`–`0x62`):
 - EGR commanded position and error
 - Engine fuel rate · driver demand torque · actual torque
 - Ford-specific: cylinder misfire counters · engine oil life (UDS DIDs)
+- **Missing:** MAF is displayed but PID `0x10` is never requested, so it always shows `--`
 
-#### 6.3 Transmission Analytics Panel ✅
+#### 6.3 Transmission Analytics Panel 🟠
 TCM UDS reads:
 - Current gear vs. commanded gear
 - Transmission fluid temperature
 - Torque converter slip %
-- Shift solenoid status grid (color-coded)
-- Line pressure
+- **Missing:** shift solenoid status grid and line pressure are declared in the UI but never populated
 
-#### 6.4 Body Systems Monitor (BCM) ✅
+#### 6.4 Body Systems Monitor (BCM) 🟠
 BCM UDS reads:
 - Battery voltage under load · alternator duty cycle
 - Door ajar bitmask with per-door ASCII diagram
-- Lighting circuit health table
-- HVAC blower actual vs. commanded speed
+- **Missing:** lighting circuit health table, HVAC blower actual vs. commanded speed
 
-#### 6.5 Safety Systems Status (ABS / RCM) ✅
+#### 6.5 Safety Systems Status (ABS / RCM) 🟡
 ABS and RCM UDS reads:
 - Wheel speeds FL/FR/RL/RR
 - Yaw rate and lateral acceleration
 - Airbag squib continuity and seatbelt bitmask
 
-#### 6.6 Advanced Driver Assistance (PAM) ✅
+#### 6.6 Advanced Driver Assistance (PAM) 🟠
 PAM UDS reads:
 - Eight ultrasonic sensor distances visualized as proximity gauges
-- Backup camera status
-- Object detection confidence
+- **Missing:** backup camera status and object detection confidence are never populated
 
-#### 6.7 Climate Control (HVAC) ✅
+#### 6.7 Climate Control (HVAC) 🟡
 HVAC UDS reads:
 - Driver/passenger cabin temps (dual-zone)
 - Blend door actual vs. commanded %
 - Evaporator temp · refrigerant pressure · AC compressor load
+- **Missing:** blower speed is never populated
 
-#### 6.8 Communication & Infotainment (APIM) ✅
+#### 6.8 Communication & Infotainment (APIM) 🟠
 APIM UDS reads:
 - GPS fix quality and satellite count
-- Cellular RSSI and Bluetooth device count
-- Software version string for all polled modules
+- Cellular RSSI
+- **Missing:** Bluetooth device count, per-module software version strings
 
-#### 6.9 Vehicle Analytics & History ✅
+#### 6.9 Vehicle Analytics & History 🟡
 In-session computed from live data:
 - RPM histogram (idle / cruise / high-load bands)
 - Speed distribution
 - Estimated fuel consumption (PID `0x5E`)
 - Brake and acceleration event counts
+- **Missing:** persistence to `~/.local/share/faraday/analytics.jsonl`
 
-#### 6.10 System Health Monitoring ✅
+#### 6.10 System Health Monitoring 🟠
 Cross-module status table:
 - Last response time per module
 - Consecutive timeout count
-- Module voltage (where available)
-- Software version
+- **Missing:** module voltage and software version; currently only a heartbeat read
 
-#### Technical Implementation ✅
+#### Technical Implementation 🟠
 - New `panels/` module tree inside `faraday-tui` (one file per tab)
-- Per-panel polling intervals (250 ms engine PIDs → 5 s infotainment)
+- Per-panel polling intervals are defined
 - Graceful degradation: timed-out modules show `[N/A]`, TUI never panics
 - Extended PID catalog in `faraday-core::protocol::j1979` (PIDs `0x06`–`0x62`)
+- **Missing:** adapter `connect()`, background polling for non-active tabs, error propagation, TUI tests
 
 **Navigation:** `1`–`9` jump to tabs · `←`/`→` cycle · `p` pause · `r` reset · `q` quit
 
@@ -249,6 +316,8 @@ Cross-module status table:
 ### ECU Emulator
 
 `faraday-emu` is a standalone process that creates a virtual serial port (PTY) and speaks the full ELM327/STN text protocol. It exercises the **complete 5-layer stack** — including `VLinkerFs`, baud rate configuration, and AT/STN command parsing — identical to a real adapter. No OBD-II adapter or vehicle connection is required.
+
+> 🟡 Current coverage is read-only. The emulator does not yet implement UDS `0x27` (SecurityAccess) or `0x2E` (WriteDataByIdentifier), so write, restore, and profile paths cannot be tested against it.
 
 ```bash
 # Terminal 1 — start the emulator (prints slave device path, creates symlink)

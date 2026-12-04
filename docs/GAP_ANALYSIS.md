@@ -1,0 +1,181 @@
+# Faraday Implementation Gap Analysis
+
+**Date:** 2026-12-04
+**Scope:** README claims vs. current code in `crates/`
+**Baseline verified:** `cargo test --all-features` passes 50 tests; `cargo clippy --all-features --all-targets -- -D warnings` is clean; read-only CLI paths work against `faraday-emu`.
+
+## Short Version
+
+The workspace is a solid, compiling MVP. The read-only diagnostics path works, the five-layer architecture exists, and the TUI can render. However, the README marks Phases 1-6 as complete while the implementation is better described as a working skeleton with several safety-critical pieces missing or stubbed.
+
+The biggest issues are:
+
+1. Multi-bit as-built fields are silently corrupted.
+2. The Ford seed-to-key algorithm is a placeholder and the write path has never been validated on hardware.
+3. Write-safety preconditions, read-back verification, and full-module snapshots are not implemented.
+4. The emulator cannot exercise writes because it does not implement UDS `0x27` / `0x2E`.
+5. The TUI never initializes the adapter, only polls the active tab, and several advertised fields are never populated.
+
+---
+
+## README Claim vs. Actual Implementation
+
+| Phase / claim | Actual state |
+|---|---|
+| **Phase 1 - read-only OBD-II** | Basic `read-dtc`, `clear-dtc`, `live`, `vin` work. Missing Mode 02/05/06/08, Mode 09 CalID/CVN, DTC catalog descriptions, multi-ECU response handling, and CAN-bus initialization for J1979 commands. |
+| **Phase 2 - UDS basics, full ISO-TP** | Basic `0x10`, `0x22`, `0x27`, `0x2E`, `0x3E` exist. Tester Present is a no-op stub (`crates/faraday-core/src/protocol/uds.rs:300-304`). No `0x78` response-pending retry. `read-did` and `session` do not switch CAN buses. |
+| **Phase 3 - MS-CAN + as-built reads** | Only BCM, IPC, and PCM have tiny placeholder catalogs. No diff output, no raw/structured format choice. Most DIDs are unvalidated. |
+| **Phase 4 - Security Access + write** | Write path exists, but the seed-to-key algorithm is an unvalidated XOR placeholder; multi-bit encoding is broken; no voltage/KOEO/precondition checks; no write read-back; restore trusts snapshot DIDs. |
+| **Phase 5 - YAML profiles** | `profile apply` exists, but reconnects the adapter for every feature, never checks the profile VIN against the vehicle, has no rollback/atomicity, and silently corrupts any value that needs more than one bit. |
+| **Phase 6 - comprehensive TUI** | 10 tabs render, but only the active tab is polled; adapter `connect()` is never called; many advertised fields are never written; export, help overlay, and analytics persistence are missing. |
+| **`faraday-emu` exercises the complete stack** | Read paths only. It ignores multi-frame requests and does not implement `0x27` or `0x2E`, so write, restore, and profile paths cannot be tested. |
+
+---
+
+## Detailed Gaps
+
+### 1. Safety-Critical Write Path
+
+- **As-built encoder/decoder only handle one bit.** `AsBuiltEncoder::set_bit_value` uses `value & 1` (`crates/faraday-asbuilt/src/encoder.rs:16-28`), and `AsBuiltDecoder::extract_bit_value` always extracts a single bit (`crates/faraday-asbuilt/src/decoder.rs:39-51`). Every `Enumerated` or `Numeric` feature wider than one bit is wrong:
+  - `unlock_beeps: 2` is encoded as `0`.
+  - `tpms_display_units: kpa` (`0x08`) is encoded as `0`.
+  - The emulator dump showed BCM block `0000000403000000`; `welcome_lighting` was decoded as raw `1` instead of `3`.
+- **Seed-to-key is not real yet.** `crates/faraday-core/src/protocol/seed_key.rs` implements only `seed XOR 0xB3CA_4057`, with a test comment saying "replace with a pair validated against the real ECU." The spec itself marks this as requiring hardware validation. Until a real seed/key exchange is captured, Phase 4 cannot be trusted.
+- **No operational preconditions.** README/SPEC require KOEO, battery >= 12.4 V, and no communication DTCs. `crates/faraday-cli/src/commands/asbuilt_write.rs` does none of these checks.
+- **Dry-run defaults contradict docs.** SPEC says dry-run is active by default and real writes require `--commit`; the CLI writes by default unless `--dry-run` is passed. `--commit` does not exist.
+- **Snapshots are partial.** A feature write snapshots only the affected block (`asbuilt_write.rs:52-75`), not the full module as SPEC section 6 requires.
+- **No write verification.** After `0x2E`, the code does not read the DID back and compare.
+- **Restore is under-validated.** It accepts any DID from the snapshot; only `F0xx`/`F1xx` are blocked. There is no whitelist against `faraday-asbuilt`, no length check, and no module/DID consistency check (`asbuilt_write.rs:149-208`).
+- **Restore module mapping is inconsistent.** `module_from_can_id` maps ABS to `760`, RCM to `737`, PAM to `736`, DSM to `754` (`asbuilt_write.rs:320-333`), while `Module` uses `7E2`, `7E3`, `733`, `727`. This will break restores once catalogs expand beyond BCM/IPC/PCM.
+- **No rate limiting or BUS ERROR backoff** despite the safety documentation.
+
+### 2. Protocol and Transport
+
+- **Tester Present is a stub.** Extended sessions cannot be kept alive for long reads/writes.
+- **ISO-TP transmit ignores ECU flow control.** `send_multi_frame` blindly sends all consecutive frames (`crates/faraday-core/src/transport/isotp.rs:104-133`) without waiting for `FC.CTS`, honoring block size, or handling `FC.WAIT`/overflow.
+- **Hard-coded padding `0x55`** and no validation of frame length or extended addressing.
+- **No 1-4095-byte ISO-TP property test.** Only single-frame 1-7-byte and one 13-byte receive case are tested.
+- **J1979 gaps:** no Modes 02/05/06/08, no Mode 09 CalID/CVN, no multi-ECU responses, and unknown PIDs default to a 1-byte length (`j1979.rs:449-484`), which can misparse responses. DTC descriptions are generic (`DTC P0300` has no meaning).
+- **UDS gaps:** no `0x19` ReadDTCInformation, no `0x78` wait/retry, no sub-function echo validation, no session teardown, no request length limits.
+- **CAN bus is not selected before UDS CLI commands.** `read-did`, `session`, and `read_vin_uds` never call `set_can_bus`; only `read_asbuilt_block` / `write_asbuilt_block` do. MS-CAN targets like BCM/IPC/APIM/HVAC/PAM will fail unless a previous command happened to select the right bus.
+
+### 3. As-Built Catalog and Data
+
+- Catalog covers only 3 modules and a handful of features: BCM 6 features, IPC 9, PCM 3. No APIM, HVAC, DSM, ABS, RCM, PAM, or PSCM configurations.
+- Many DIDs and bit positions are explicitly placeholders or community guesses. There is no hardware-validation record in the repo.
+- `AsBuiltBlock` has no field width, so true multi-bit/multi-byte fields cannot be represented.
+- No checksum handling, despite `docs/AsBuilt.md` saying blocks include checksums.
+- `asbuilt dump` outputs one YAML-ish format only; no raw hex or diff mode, contradicting the Phase 3 spec.
+- `crates/faraday-asbuilt/src/lib.rs` says "data-only ... no write functionality," but the crate contains an encoder and snapshot code.
+
+### 4. CLI and Operations
+
+- **Only `VLinkerFs` is supported.** No generic ELM327, no automatic adapter detection, no Bluetooth, no SocketCAN. The README's list of compatible adapters is not reflected in code.
+- The vLinker STN command sequence (`ATZ`, `STI`, `STSLBRP`, `STFAP`, `STCP 24/25`, `STPX`, `STRX`) is untested against real hardware. There is no fallback or capability probing.
+- `ModuleArg` is missing `Hvac` (`crates/faraday-cli/src/cli.rs:214-236`), so the CLI cannot target HVAC even though the TUI does. `Module::all()` also omits `Pscm` and `Dsm` (`crates/faraday-core/src/types.rs:172-184`).
+- No `ecu-info` command despite `CommandExecutor::read_ecu_info`.
+- No feature-list command, no output format selection, no diff command.
+- `profile apply` opens a new adapter connection for every feature (`crates/faraday-cli/src/commands/profile.rs:107-115`), does not verify the profile VIN, and leaves the vehicle in a partially applied state if a later feature fails.
+- `docs/AsBuilt.md` documents `--block`, `--byte`, `--bit`, `--commit`, and `write-did`, none of which exist in the CLI.
+
+### 5. TUI
+
+- **The adapter is never initialized.** `App::new` creates `VLinkerFs` but never calls `connect()` (`crates/faraday-tui/src/app.rs:153-156`). The CLI does; the TUI does not.
+- **Only the active tab is polled.** `on_tick` updates `self.active_tab` only (`app.rs:178-193`). The SPEC's "background tokio tasks collect data for non-active tabs" is not implemented.
+- **Advertised features not implemented:**
+  - `e` export to JSONL: no key handler.
+  - `?` help overlay: only a fixed help bar exists.
+  - `~/.local/share/faraday/analytics.jsonl` persistence: no code.
+  - Status-bar update rate and data-point count: absent.
+- **Several panel fields are never populated:**
+  - Transmission: `line_pressure`, `solenoids`.
+  - Body: window motors, lighting, HVAC blower.
+  - ADAS: backup camera, object detection confidence.
+  - Infotainment: Bluetooth device count.
+  - Climate: blower speed.
+  - Health: module voltage and software version; it only does a heartbeat read.
+- **Panel errors are often swallowed.** Most updates use `if let Ok(...)` and never set the panel `error` field, so failures look like missing data rather than errors.
+- Engine panel reads `MAF` into the snapshot type but never requests PID `0x10`; it will always show `--`.
+- No retry/backoff, no `[N/A]` handling beyond formatting, and no graceful-degradation tests.
+- Zero TUI unit/integration tests.
+
+### 6. Emulator and Tests
+
+- **Emulator cannot test writes.** `SimulatedEcu::process_frame` handles only single-frame requests (`crates/faraday-emu/src/ecu.rs:43-57`) and `generate_response` has no `0x27` or `0x2E` case (`ecu.rs:179-224`). A real `asbuilt write --yes` against the emulator fails with "Timeout waiting for response."
+- No multi-frame request reassembly, no session state, no security-access state, no write side effects.
+- No fault injection, configurable VIN/RPM, or scenario definitions.
+- Test coverage is thin:
+  - 24 `faraday-asbuilt` tests
+  - 11 `faraday-core` tests
+  - 15 `faraday-emu` tests
+  - 0 CLI tests
+  - 0 TUI tests
+  - No integration tests and no `tests/fixtures/`, despite SPEC section 8 requiring both.
+- No CI workflow. The architecture doc lists "No CI pipeline" as an intentional constraint, but it remains a quality gap.
+
+### 7. Documentation and Dependencies
+
+- README and SPEC mark incomplete phases as complete; `docs/AsBuilt.md` and `docs/DIDs.md` describe CLI syntax and features that do not exist.
+- `nom`, `bytes`, and `uuid` are declared but unused in current source. `btleplug` and `socketcan` are documented as future layers but are not present.
+- No release/packaging story beyond `make install`; `faraday-emu` is Unix-only (`nix` PTY).
+
+---
+
+## Recommended Implementation Order
+
+### P0 - Correctness and Safety
+
+1. **Implement multi-bit as-built fields.**
+   - Add `width`/`mask`/optional endianness to `BitPosition` or a new `FieldSpec`.
+   - Make encoder/decoder share the same logic.
+   - Add round-trip tests for every catalog feature, including `unlock_beeps`, `tpms_display_units`, numeric fields, and multi-byte values.
+2. **Replace the seed-to-key placeholder.**
+   - Capture a real seed/key exchange on the target vehicle.
+   - Validate access level, key length, and session behavior on real hardware.
+   - Add a known-answer test from the captured pair.
+3. **Implement real write safety.**
+   - Preconditions: KOEO, battery voltage, no communication DTCs.
+   - Dry-run by default or require explicit `--commit`.
+   - Full-module snapshot before writes.
+   - Read-back verification after every write.
+   - Whitelist restore DIDs against the catalog.
+   - Add rate limiting and BUS ERROR backoff.
+4. **Fix session management.**
+   - Implement Tester Present keepalive (likely a session manager rather than the current no-op stub).
+   - Add `0x78` response-pending handling.
+   - Select the correct CAN bus in every UDS command path.
+
+### P1 - Testability
+
+5. **Extend `faraday-emu`:**
+   - Multi-frame request reassembly.
+   - `0x27` seed/key and `0x2E` write handling with stored state.
+   - Session state and simulated failures.
+6. **Add integration tests** that run the CLI against the emulator for every command, including real writes and restore.
+7. **Add the missing ISO-TP property tests** for payloads 1-4095 bytes and flow-control edge cases.
+
+### P2 - Data and Feature Completeness
+
+8. Replace placeholder as-built catalogs with validated BCM/IPC/PCM data, then add APIM/HVAC/DSM/ABS/RCM/PAM.
+9. Add DTC descriptions and missing J1979 modes.
+10. Add CLI commands/options documented but missing: `ecu-info`, feature listing, diff, raw/JSON output.
+
+### P3 - TUI
+
+11. Call `executor.connect()` and initialize the bus before polling.
+12. Add background collectors for all tabs, retry/backoff, and real error propagation.
+13. Populate the missing fields or remove them from the UI/help text.
+14. Implement `e` export, `?` help overlay, analytics JSONL persistence, and status-bar metrics.
+15. Add TUI tests for decode/render logic and tab behavior.
+
+### P4 - Polish
+
+16. Add a generic ELM327 link and SocketCAN link.
+17. Add CI (`fmt`, `clippy`, test, doc build) and release packaging.
+18. Reconcile README/SPEC/docs with the actual CLI and mark phases as partial until validated.
+
+---
+
+## Bottom Line
+
+The project has a good architecture and a working read-only diagnostics path, but the README's "all phases complete" status is optimistic. The main blockers are not cosmetic: the as-built write feature can silently write wrong values, the security-access algorithm is unverified, and the write path lacks the safety checks the documentation promises. Fixing multi-bit encoding and the write-safety layer first would turn this from a promising prototype into a trustworthy tool.
