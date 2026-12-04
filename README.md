@@ -69,7 +69,7 @@ The honest headline is **Done**. “Built” is useful context for how much work
 5. Partial implementations are capped at 50% unless the happy path is complete and tested.
 6. Update the review date and commit hash whenever this table changes.
 
-Detailed findings behind each score live in [`docs/GAP_ANALYSIS.md`](docs/GAP_ANALYSIS.md). Score history and the full rubric are kept in [`docs/PROGRESS.md`](docs/PROGRESS.md).
+Detailed findings behind each score live in [`docs/GAP_ANALYSIS.md`](docs/GAP_ANALYSIS.md). Score history and the full rubric are kept in [`docs/PROGRESS.md`](docs/PROGRESS.md), and the plan to close the gaps is in [`docs/MILESTONES.md`](docs/MILESTONES.md).
 
 ## 🚗 Vehicle Support
 
