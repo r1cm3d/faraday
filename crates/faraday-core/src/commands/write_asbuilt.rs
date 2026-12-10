@@ -35,16 +35,11 @@ impl<T: IsoTpTransport> CommandExecutor<T> {
 
         info!("Writing as-built block DID {:04X} to {:?}", did, module);
 
-        self.transport.set_can_bus(module.bus()).await?;
+        self.ensure_session(module, DiagnosticSession::Extended)
+            .await?;
 
         let req = module.request_id();
         let resp = module.response_id();
-
-        {
-            let mut uds = Uds::new(&mut self.transport);
-            uds.diagnostic_session_control(req, resp, DiagnosticSession::Extended)
-                .await?;
-        }
 
         let seed = {
             let mut uds = Uds::new(&mut self.transport);
@@ -62,6 +57,7 @@ impl<T: IsoTpTransport> CommandExecutor<T> {
                 .await?;
         }
 
+        self.sessions_mut().touch();
         info!("Successfully wrote DID {:04X} to {:?}", did, module);
         Ok(())
     }
@@ -77,6 +73,7 @@ mod tests {
     struct MockTransport {
         bus_calls: Arc<Mutex<Vec<CanBus>>>,
         request_log: Arc<Mutex<Vec<Vec<u8>>>>,
+        last_request: Vec<u8>,
     }
 
     impl MockTransport {
@@ -84,38 +81,40 @@ mod tests {
             Self {
                 bus_calls: Arc::new(Mutex::new(Vec::new())),
                 request_log: Arc::new(Mutex::new(Vec::new())),
+                last_request: Vec::new(),
             }
         }
     }
 
     #[async_trait]
     impl IsoTpTransport for MockTransport {
-        async fn send(&mut self, _req: CanId, _data: &[u8]) -> Result<()> {
+        async fn send(&mut self, _req: CanId, _resp: CanId, data: &[u8]) -> Result<()> {
+            self.request_log.lock().unwrap().push(data.to_vec());
+            self.last_request = data.to_vec();
             Ok(())
         }
 
         async fn receive(&mut self, _req: CanId, _resp: CanId) -> Result<Vec<u8>> {
-            Ok(vec![])
+            let data = &self.last_request;
+            match data.first().copied() {
+                Some(0x10) => Ok(vec![0x50, data[1], 0x00, 0x19, 0x01, 0xF4]),
+                Some(0x27) if data[1] == 0x01 => Ok(vec![0x67, 0x01, 0x00, 0x00, 0x00, 0x00]),
+                Some(0x27) if data[1] == 0x02 => Ok(vec![0x67, 0x02]),
+                Some(0x2E) => Ok(vec![0x6E, data[1], data[2]]),
+                Some(0x3E) => Ok(vec![0x7E, 0x00]),
+                Some(service) => Ok(vec![0x7F, service, 0x11]),
+                None => Err(crate::Error::protocol("no request sent")),
+            }
         }
 
         async fn request_response(
             &mut self,
-            _req: CanId,
-            _resp: CanId,
+            req: CanId,
+            resp: CanId,
             data: &[u8],
         ) -> Result<Vec<u8>> {
-            self.request_log.lock().unwrap().push(data.to_vec());
-            match data[0] {
-                0x10 => Ok(vec![0x50, data[1], 0x00, 0x19, 0x01, 0xF4]),
-                0x27 if data[1] == 0x01 => Ok(vec![0x67, 0x01, 0x00, 0x00, 0x00, 0x00]),
-                0x27 if data[1] == 0x02 => Ok(vec![0x67, 0x02]),
-                0x2E => {
-                    let did_hi = data[1];
-                    let did_lo = data[2];
-                    Ok(vec![0x6E, did_hi, did_lo])
-                }
-                _ => Ok(vec![0x7F, data[0], 0x11]),
-            }
+            self.send(req, resp, data).await?;
+            self.receive(req, resp).await
         }
 
         async fn set_timeout(&mut self, _timeout: std::time::Duration) {}

@@ -14,8 +14,6 @@ use crate::{transport::IsoTpTransport, CanId, Error, Result};
 use serde::{Deserialize, Serialize};
 use tracing::{debug, trace};
 
-const FUNCTIONAL_REQUEST_ID: CanId = CanId(0x7DF);
-
 /// An OBD-II Parameter Identifier (PID) byte used in Mode 01/02 requests.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Pid(pub u8);
@@ -293,12 +291,24 @@ impl<'a, T: IsoTpTransport> J1979<'a, T> {
         Self { transport }
     }
 
-    /// Requests live Mode 01 data for `pids` from the given response CAN ID.
+    /// Requests live Mode 01 data for `pids` from the ECU at `response_id`.
+    ///
+    /// The request is sent physically to `request_id` so only the addressed ECU
+    /// answers; functional broadcast via `0x7DF` would make several ECUs collide
+    /// on the bus during a multi-frame response.
     pub async fn read_live_data(
         &mut self,
-        module_response_id: CanId,
+        request_id: CanId,
+        response_id: CanId,
         pids: &[Pid],
     ) -> Result<Vec<PidValue>> {
+        if pids.is_empty() {
+            return Err(Error::invalid_data("No PIDs requested"));
+        }
+        for pid in pids {
+            self.pid_data_length(*pid)?;
+        }
+
         let mut request = vec![0x01];
         for pid in pids {
             request.push(pid.0);
@@ -308,33 +318,37 @@ impl<'a, T: IsoTpTransport> J1979<'a, T> {
 
         let response = self
             .transport
-            .request_response(FUNCTIONAL_REQUEST_ID, module_response_id, &request)
+            .request_response(request_id, response_id, &request)
             .await?;
 
         self.parse_mode_01_response(&response, pids)
     }
 
-    /// Reads stored (confirmed) DTCs via Mode 03 from the given response CAN ID.
-    pub async fn read_stored_dtcs(&mut self, module_response_id: CanId) -> Result<Vec<Dtc>> {
+    /// Reads stored (confirmed) DTCs via Mode 03 from the ECU at `response_id`.
+    pub async fn read_stored_dtcs(
+        &mut self,
+        request_id: CanId,
+        response_id: CanId,
+    ) -> Result<Vec<Dtc>> {
         debug!("Reading stored DTCs");
 
         let request = vec![0x03];
         let response = self
             .transport
-            .request_response(FUNCTIONAL_REQUEST_ID, module_response_id, &request)
+            .request_response(request_id, response_id, &request)
             .await?;
 
-        self.parse_dtc_response(&response)
+        self.parse_dtc_response(0x03, &response)
     }
 
     /// Sends Mode 04 to clear all DTCs from the module.
-    pub async fn clear_dtcs(&mut self, module_response_id: CanId) -> Result<()> {
+    pub async fn clear_dtcs(&mut self, request_id: CanId, response_id: CanId) -> Result<()> {
         debug!("Clearing DTCs");
 
         let request = vec![0x04];
         let response = self
             .transport
-            .request_response(FUNCTIONAL_REQUEST_ID, module_response_id, &request)
+            .request_response(request_id, response_id, &request)
             .await?;
 
         if !response.is_empty() && response[0] == 0x44 {
@@ -346,30 +360,44 @@ impl<'a, T: IsoTpTransport> J1979<'a, T> {
     }
 
     /// Reads pending (not yet confirmed) DTCs via Mode 07.
-    pub async fn read_pending_dtcs(&mut self, module_response_id: CanId) -> Result<Vec<Dtc>> {
+    pub async fn read_pending_dtcs(
+        &mut self,
+        request_id: CanId,
+        response_id: CanId,
+    ) -> Result<Vec<Dtc>> {
         debug!("Reading pending DTCs");
 
         let request = vec![0x07];
         let response = self
             .transport
-            .request_response(FUNCTIONAL_REQUEST_ID, module_response_id, &request)
+            .request_response(request_id, response_id, &request)
             .await?;
 
-        self.parse_dtc_response(&response)
+        self.parse_dtc_response(0x07, &response)
     }
 
     /// Reads the Vehicle Identification Number via Mode 09 PID 02.
-    pub async fn read_vin(&mut self, module_response_id: CanId) -> Result<String> {
+    pub async fn read_vin(&mut self, request_id: CanId, response_id: CanId) -> Result<String> {
         debug!("Reading VIN");
 
         let request = vec![0x09, 0x02];
         let response = self
             .transport
-            .request_response(FUNCTIONAL_REQUEST_ID, module_response_id, &request)
+            .request_response(request_id, response_id, &request)
             .await?;
+
+        if response.len() >= 3 && response[0] == 0x7F {
+            return Err(self.negative_response_error(0x09, &response));
+        }
 
         if response.len() >= 3 && response[0] == 0x49 && response[1] == 0x02 {
             let vin_bytes = &response[3..];
+            if vin_bytes.len() > 17 {
+                return Err(Error::invalid_data(format!(
+                    "VIN response is {} bytes, maximum is 17",
+                    vin_bytes.len()
+                )));
+            }
             let vin = String::from_utf8(vin_bytes.to_vec())
                 .map_err(|_| Error::invalid_data("Invalid VIN encoding"))?;
             debug!("VIN: {}", vin);
@@ -380,19 +408,26 @@ impl<'a, T: IsoTpTransport> J1979<'a, T> {
     }
 
     /// Reads permanent DTCs via Mode 0A (cannot be cleared by Mode 04).
-    pub async fn read_permanent_dtcs(&mut self, module_response_id: CanId) -> Result<Vec<Dtc>> {
+    pub async fn read_permanent_dtcs(
+        &mut self,
+        request_id: CanId,
+        response_id: CanId,
+    ) -> Result<Vec<Dtc>> {
         debug!("Reading permanent DTCs");
 
         let request = vec![0x0A];
         let response = self
             .transport
-            .request_response(FUNCTIONAL_REQUEST_ID, module_response_id, &request)
+            .request_response(request_id, response_id, &request)
             .await?;
 
-        self.parse_dtc_response(&response)
+        self.parse_dtc_response(0x0A, &response)
     }
 
     fn parse_mode_01_response(&self, response: &[u8], pids: &[Pid]) -> Result<Vec<PidValue>> {
+        if response.len() >= 3 && response[0] == 0x7F {
+            return Err(self.negative_response_error(0x01, response));
+        }
         if response.len() < 2 || response[0] != 0x41 {
             return Err(Error::protocol("Invalid Mode 01 response"));
         }
@@ -407,29 +442,45 @@ impl<'a, T: IsoTpTransport> J1979<'a, T> {
 
             if response[offset] == pid.0 {
                 offset += 1;
-                let data_length = self.get_pid_data_length(pid);
+                let data_length = self.pid_data_length(pid)?;
 
                 if offset + data_length <= response.len() {
                     let raw_value = response[offset..offset + data_length].to_vec();
                     values.push(PidValue::new(pid, raw_value));
                     offset += data_length;
                 } else {
-                    break;
+                    return Err(Error::invalid_data(format!(
+                        "Mode 01 response truncated for PID {:#04X}",
+                        pid.0
+                    )));
                 }
             } else {
-                offset += 1;
+                return Err(Error::invalid_data(format!(
+                    "ECU returned unexpected PID {:#04X} instead of {:#04X}",
+                    response[offset], pid.0
+                )));
             }
         }
 
         Ok(values)
     }
 
-    fn parse_dtc_response(&self, response: &[u8]) -> Result<Vec<Dtc>> {
-        if response.len() < 2 {
+    fn parse_dtc_response(&self, service: u8, response: &[u8]) -> Result<Vec<Dtc>> {
+        if response.len() >= 3 && response[0] == 0x7F {
+            return Err(self.negative_response_error(service, response));
+        }
+        if response.len() < 2 || response[0] != service + 0x40 {
             return Err(Error::protocol("Invalid DTC response"));
         }
 
         let num_dtcs = response[1] as usize;
+        if num_dtcs > (response.len().saturating_sub(2)) / 2 {
+            return Err(Error::invalid_data(format!(
+                "DTC response declares {num_dtcs} codes but carries only {} bytes of data",
+                response.len().saturating_sub(2)
+            )));
+        }
+
         let mut dtcs = Vec::new();
 
         let mut offset = 2;
@@ -446,7 +497,30 @@ impl<'a, T: IsoTpTransport> J1979<'a, T> {
         Ok(dtcs)
     }
 
-    fn get_pid_data_length(&self, pid: Pid) -> usize {
+    fn negative_response_error(&self, service: u8, response: &[u8]) -> Error {
+        if response.len() >= 3 {
+            let nrc = response[2];
+            let description = match nrc {
+                0x10 => "General reject",
+                0x11 => "Service not supported",
+                0x12 => "Sub-function not supported",
+                0x13 => "Incorrect message length or invalid format",
+                0x21 => "Busy repeat request",
+                0x22 => "Conditions not correct",
+                0x31 => "Request out of range",
+                _ => "Unknown error code",
+            };
+            Error::UdsNegativeResponse {
+                service,
+                code: nrc,
+                description: description.to_string(),
+            }
+        } else {
+            Error::protocol("Invalid negative response format")
+        }
+    }
+
+    fn pid_data_length(&self, pid: Pid) -> Result<usize> {
         match pid {
             Pid::ENGINE_LOAD
             | Pid::COOLANT_TEMP
@@ -466,7 +540,7 @@ impl<'a, T: IsoTpTransport> J1979<'a, T> {
             | Pid::EGR_ERROR
             | Pid::REL_THROTTLE_POS
             | Pid::DRIVER_DEMAND_TORQUE
-            | Pid::ACTUAL_ENGINE_TORQUE => 1,
+            | Pid::ACTUAL_ENGINE_TORQUE => Ok(1),
 
             Pid::ENGINE_RPM
             | Pid::MAF_RATE
@@ -475,11 +549,215 @@ impl<'a, T: IsoTpTransport> J1979<'a, T> {
             | Pid::O2_B1S2_VOLTAGE
             | Pid::RUNTIME_MIL_ON
             | Pid::RUNTIME_SINCE_CLEAR
-            | Pid::ENGINE_FUEL_RATE => 2,
+            | Pid::ENGINE_FUEL_RATE => Ok(2),
 
-            Pid::FUEL_AIR_EQUIV_RATIO => 4,
+            Pid::FUEL_AIR_EQUIV_RATIO => Ok(4),
 
-            _ => 1,
+            _ => Err(Error::invalid_data(format!(
+                "PID {:#04X} has no known data length; refusing to parse",
+                pid.0
+            ))),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{CanBus, Error};
+    use async_trait::async_trait;
+    use std::sync::{Arc, Mutex};
+
+    type RequestLog = Arc<Mutex<Vec<(CanId, CanId, Vec<u8>)>>>;
+
+    #[derive(Default)]
+    struct MockTransport {
+        requests: RequestLog,
+        response: Vec<u8>,
+    }
+
+    impl MockTransport {
+        fn responding_with(response: Vec<u8>) -> Self {
+            Self {
+                response,
+                ..MockTransport::default()
+            }
+        }
+
+        fn last_request(&self) -> (CanId, CanId, Vec<u8>) {
+            self.requests.lock().unwrap().last().cloned().unwrap()
+        }
+    }
+
+    #[async_trait]
+    impl IsoTpTransport for MockTransport {
+        async fn send(&mut self, request_id: CanId, response_id: CanId, data: &[u8]) -> Result<()> {
+            self.requests
+                .lock()
+                .unwrap()
+                .push((request_id, response_id, data.to_vec()));
+            Ok(())
+        }
+
+        async fn receive(&mut self, _request_id: CanId, _response_id: CanId) -> Result<Vec<u8>> {
+            Ok(self.response.clone())
+        }
+
+        async fn request_response(
+            &mut self,
+            request_id: CanId,
+            response_id: CanId,
+            data: &[u8],
+        ) -> Result<Vec<u8>> {
+            self.send(request_id, response_id, data).await?;
+            self.receive(request_id, response_id).await
+        }
+
+        async fn set_timeout(&mut self, _timeout: std::time::Duration) {}
+
+        async fn set_can_bus(&mut self, _bus: CanBus) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn uses_physical_request_id_for_pcm() {
+        let mut transport = MockTransport::responding_with(vec![0x41, 0x0C, 0x12, 0x34]);
+        let mut j1979 = J1979::new(&mut transport);
+
+        j1979
+            .read_live_data(CanId::new(0x7E0), CanId::new(0x7E8), &[Pid::ENGINE_RPM])
+            .await
+            .unwrap();
+
+        let (request_id, _, payload) = transport.last_request();
+        assert_eq!(request_id, CanId::new(0x7E0), "physical request, not 7DF");
+        assert_eq!(payload, vec![0x01, 0x0C]);
+    }
+
+    #[tokio::test]
+    async fn rejects_unknown_pid_before_sending() {
+        let mut transport = MockTransport::default();
+        let mut j1979 = J1979::new(&mut transport);
+
+        let err = j1979
+            .read_live_data(CanId::new(0x7E0), CanId::new(0x7E8), &[Pid(0xAB)])
+            .await
+            .unwrap_err();
+
+        assert!(matches!(err, Error::InvalidData { .. }));
+        assert!(transport.requests.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn rejects_unexpected_pid_in_response() {
+        let mut transport = MockTransport::responding_with(vec![0x41, 0x0D, 0x50]);
+        let mut j1979 = J1979::new(&mut transport);
+
+        let err = j1979
+            .read_live_data(CanId::new(0x7E0), CanId::new(0x7E8), &[Pid::ENGINE_RPM])
+            .await
+            .unwrap_err();
+
+        assert!(matches!(err, Error::InvalidData { .. }));
+        assert!(err.to_string().contains("unexpected PID 0x0D"));
+    }
+
+    #[tokio::test]
+    async fn rejects_truncated_pid_data() {
+        let mut transport = MockTransport::responding_with(vec![0x41, 0x0C, 0x12]);
+        let mut j1979 = J1979::new(&mut transport);
+
+        let err = j1979
+            .read_live_data(CanId::new(0x7E0), CanId::new(0x7E8), &[Pid::ENGINE_RPM])
+            .await
+            .unwrap_err();
+
+        assert!(err.to_string().contains("truncated"));
+    }
+
+    #[tokio::test]
+    async fn parses_known_pid_response() {
+        let mut transport =
+            MockTransport::responding_with(vec![0x41, 0x0C, 0x12, 0x34, 0x05, 0x64]);
+        let mut j1979 = J1979::new(&mut transport);
+
+        let values = j1979
+            .read_live_data(
+                CanId::new(0x7E0),
+                CanId::new(0x7E8),
+                &[Pid::ENGINE_RPM, Pid::COOLANT_TEMP],
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(values.len(), 2);
+        assert_eq!(values[0].interpreted_value, Some(1165.0));
+        assert_eq!(values[1].interpreted_value, Some(60.0));
+    }
+
+    #[tokio::test]
+    async fn surfaces_negative_response_for_dtcs() {
+        let mut transport = MockTransport::responding_with(vec![0x7F, 0x03, 0x11]);
+        let mut j1979 = J1979::new(&mut transport);
+
+        let err = j1979
+            .read_stored_dtcs(CanId::new(0x7E0), CanId::new(0x7E8))
+            .await
+            .unwrap_err();
+
+        match err {
+            Error::UdsNegativeResponse { service, code, .. } => {
+                assert_eq!(service, 0x03);
+                assert_eq!(code, 0x11);
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn rejects_dtc_count_beyond_payload() {
+        let mut transport = MockTransport::responding_with(vec![0x43, 0x05, 0x01, 0x00]);
+        let mut j1979 = J1979::new(&mut transport);
+
+        let err = j1979
+            .read_stored_dtcs(CanId::new(0x7E0), CanId::new(0x7E8))
+            .await
+            .unwrap_err();
+
+        assert!(err.to_string().contains("declares 5 codes"));
+    }
+
+    #[tokio::test]
+    async fn rejects_oversized_vin_response() {
+        let mut transport = MockTransport::responding_with(vec![
+            0x49, 0x02, 0x01, b'V', b'I', b'N', b'0', b'1', b'2', b'3', b'4', b'5', b'6', b'7',
+            b'8', b'9', b'A', b'B', b'C', b'D', b'E',
+        ]);
+        let mut j1979 = J1979::new(&mut transport);
+
+        let err = j1979
+            .read_vin(CanId::new(0x7E0), CanId::new(0x7E8))
+            .await
+            .unwrap_err();
+
+        assert!(err.to_string().contains("maximum is 17"));
+    }
+
+    #[tokio::test]
+    async fn reads_vin_from_physical_request() {
+        let vin: Vec<u8> = b"1FA6P8TH5H5123456".to_vec();
+        let mut response = vec![0x49, 0x02, 0x01];
+        response.extend_from_slice(&vin);
+        let mut transport = MockTransport::responding_with(response);
+        let mut j1979 = J1979::new(&mut transport);
+
+        let vin = j1979
+            .read_vin(CanId::new(0x7E0), CanId::new(0x7E8))
+            .await
+            .unwrap();
+
+        assert_eq!(vin, "1FA6P8TH5H5123456");
+        assert_eq!(transport.last_request().0, CanId::new(0x7E0));
     }
 }

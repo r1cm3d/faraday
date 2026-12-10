@@ -14,7 +14,14 @@ to manufacturer-specific diagnostic data and functions.
 
 use crate::{transport::IsoTpTransport, CanId, Error, Result};
 use serde::{Deserialize, Serialize};
+use std::time::{Duration, Instant};
 use tracing::{debug, trace, warn};
+
+const MAX_REQUEST_LEN: usize = 4095;
+const MAX_PENDING_RETRIES: usize = 10;
+const PENDING_TIMEOUT: Duration = Duration::from_millis(5000);
+const PENDING_BACKOFF_BASE: Duration = Duration::from_millis(50);
+const PENDING_BACKOFF_MAX: Duration = Duration::from_millis(500);
 
 /// UDS diagnostic session types (service 0x10).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -113,12 +120,138 @@ impl NegativeResponse {
     }
 }
 
+/// Tracks the diagnostic session that the ECU currently has open.
+///
+/// The manager knows when the session needs a TesterPresent keep-alive and
+/// re-enters the session if the S3 timer has already expired.
+#[derive(Debug, Clone)]
+pub struct SessionManager {
+    record: Option<SessionRecord>,
+    keepalive_interval: Duration,
+    session_timeout: Duration,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct SessionRecord {
+    request_id: CanId,
+    response_id: CanId,
+    session: DiagnosticSession,
+    last_activity: Instant,
+}
+
+impl Default for SessionManager {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl SessionManager {
+    /// Creates a manager with the documented 2-second keep-alive and 5-second S3 timeout.
+    pub fn new() -> Self {
+        Self::with_timings(Duration::from_secs(2), Duration::from_secs(5))
+    }
+
+    /// Creates a manager with explicit keep-alive and session-timeout values.
+    pub fn with_timings(keepalive_interval: Duration, session_timeout: Duration) -> Self {
+        Self {
+            record: None,
+            keepalive_interval,
+            session_timeout,
+        }
+    }
+
+    /// Overrides the keep-alive interval.
+    pub fn set_keepalive_interval(&mut self, interval: Duration) {
+        self.keepalive_interval = interval;
+    }
+
+    /// Records that `session` is active for the given module.
+    pub fn track(&mut self, request_id: CanId, response_id: CanId, session: DiagnosticSession) {
+        self.record = Some(SessionRecord {
+            request_id,
+            response_id,
+            session,
+            last_activity: Instant::now(),
+        });
+    }
+
+    /// Refreshes the activity timestamp without sending anything.
+    pub fn touch(&mut self) {
+        if let Some(record) = self.record.as_mut() {
+            record.last_activity = Instant::now();
+        }
+    }
+
+    /// Returns the session active for `request_id`, if any.
+    pub fn active_for(&self, request_id: CanId) -> Option<DiagnosticSession> {
+        self.record
+            .filter(|record| record.request_id == request_id)
+            .map(|record| record.session)
+    }
+
+    /// Returns the currently tracked session, if any.
+    pub fn current(&self) -> Option<DiagnosticSession> {
+        self.record.map(|record| record.session)
+    }
+
+    /// Keeps the tracked session alive, re-entering it if the S3 timer expired.
+    pub async fn maintain<T: IsoTpTransport>(&mut self, transport: &mut T) -> Result<()> {
+        let Some(record) = self.record else {
+            return Ok(());
+        };
+        if record.session != DiagnosticSession::Extended {
+            return Ok(());
+        }
+
+        let elapsed = record.last_activity.elapsed();
+        if elapsed >= self.session_timeout {
+            debug!(
+                "Session timeout elapsed for {:?}; re-entering extended session",
+                record.request_id
+            );
+            let mut uds = Uds::new(transport);
+            uds.diagnostic_session_control(record.request_id, record.response_id, record.session)
+                .await?;
+            self.touch();
+        } else if elapsed >= self.keepalive_interval {
+            trace!("Sending TesterPresent keep-alive");
+            let mut uds = Uds::new(transport);
+            uds.tester_present(record.request_id, record.response_id)
+                .await?;
+            self.touch();
+        }
+
+        Ok(())
+    }
+
+    /// Returns the ECU to the default session, if an extended session is tracked.
+    pub async fn end<T: IsoTpTransport>(&mut self, transport: &mut T) -> Result<()> {
+        let Some(record) = self.record.take() else {
+            return Ok(());
+        };
+        if record.session != DiagnosticSession::Default {
+            let mut uds = Uds::new(transport);
+            uds.diagnostic_session_control(
+                record.request_id,
+                record.response_id,
+                DiagnosticSession::Default,
+            )
+            .await?;
+        }
+        Ok(())
+    }
+
+    /// Drops the tracked session without contacting the ECU.
+    pub fn clear(&mut self) {
+        self.record = None;
+    }
+}
+
 /// Low-level UDS (ISO 14229) protocol driver.
 pub struct Uds<'a, T: IsoTpTransport> {
     transport: &'a mut T,
     current_session: DiagnosticSession,
     security_access_granted: bool,
-    tester_present_task: Option<tokio::task::JoinHandle<()>>,
 }
 
 impl<'a, T: IsoTpTransport> Uds<'a, T> {
@@ -128,7 +261,51 @@ impl<'a, T: IsoTpTransport> Uds<'a, T> {
             transport,
             current_session: DiagnosticSession::Default,
             security_access_granted: false,
-            tester_present_task: None,
+        }
+    }
+
+    async fn request(
+        &mut self,
+        request_id: CanId,
+        response_id: CanId,
+        payload: &[u8],
+    ) -> Result<Vec<u8>> {
+        validate_request_len(payload)?;
+
+        let original_timeout = self.transport.get_timeout().await;
+        self.transport
+            .send(request_id, response_id, payload)
+            .await?;
+
+        let mut pending_attempts = 0usize;
+        loop {
+            let response = match self.transport.receive(request_id, response_id).await {
+                Ok(response) => response,
+                Err(error) => {
+                    self.transport.set_timeout(original_timeout).await;
+                    return Err(error);
+                }
+            };
+
+            if is_response_pending(&response) {
+                pending_attempts += 1;
+                if pending_attempts > MAX_PENDING_RETRIES {
+                    self.transport.set_timeout(original_timeout).await;
+                    return Err(Error::protocol(format!(
+                        "ECU sent response pending more than {MAX_PENDING_RETRIES} times"
+                    )));
+                }
+
+                warn!("ECU response pending ({pending_attempts}/{MAX_PENDING_RETRIES}); retrying");
+                self.transport.set_timeout(PENDING_TIMEOUT).await;
+                let backoff =
+                    (PENDING_BACKOFF_BASE * pending_attempts as u32).min(PENDING_BACKOFF_MAX);
+                tokio::time::sleep(backoff).await;
+                continue;
+            }
+
+            self.transport.set_timeout(original_timeout).await;
+            return Ok(response);
         }
     }
 
@@ -142,21 +319,12 @@ impl<'a, T: IsoTpTransport> Uds<'a, T> {
         debug!("Setting diagnostic session to {:?}", session);
 
         let request = vec![0x10, session as u8];
-        let response = self
-            .transport
-            .request_response(request_id, response_id, &request)
-            .await?;
+        let response = self.request(request_id, response_id, &request).await?;
 
         self.check_positive_response(&response, 0x10, 2)?;
+        self.check_sub_function(&response, session as u8)?;
 
         self.current_session = session;
-
-        if session == DiagnosticSession::Extended {
-            self.start_tester_present(request_id).await;
-        } else {
-            self.stop_tester_present().await;
-        }
-
         debug!("Diagnostic session set to {:?}", session);
         Ok(())
     }
@@ -171,10 +339,7 @@ impl<'a, T: IsoTpTransport> Uds<'a, T> {
         debug!("Reading DID {:04X}", did.0);
 
         let request = vec![0x22, (did.0 >> 8) as u8, (did.0 & 0xFF) as u8];
-        let response = self
-            .transport
-            .request_response(request_id, response_id, &request)
-            .await?;
+        let response = self.request(request_id, response_id, &request).await?;
 
         if response.len() < 3 {
             return Err(Error::protocol("Response too short"));
@@ -208,12 +373,10 @@ impl<'a, T: IsoTpTransport> Uds<'a, T> {
         );
 
         let request = vec![0x27, access_type];
-        let response = self
-            .transport
-            .request_response(request_id, response_id, &request)
-            .await?;
+        let response = self.request(request_id, response_id, &request).await?;
 
         self.check_positive_response(&response, 0x27, 2)?;
+        self.check_sub_function(&response, access_type)?;
 
         let seed = response[2..].to_vec();
         debug!("Received seed: {} bytes", seed.len());
@@ -233,12 +396,10 @@ impl<'a, T: IsoTpTransport> Uds<'a, T> {
         let mut request = vec![0x27, access_type + 1];
         request.extend_from_slice(key);
 
-        let response = self
-            .transport
-            .request_response(request_id, response_id, &request)
-            .await?;
+        let response = self.request(request_id, response_id, &request).await?;
 
         self.check_positive_response(&response, 0x27, 2)?;
+        self.check_sub_function(&response, access_type + 1)?;
 
         self.security_access_granted = true;
         debug!("Security access granted");
@@ -264,10 +425,7 @@ impl<'a, T: IsoTpTransport> Uds<'a, T> {
         let mut request = vec![0x2E, (did.0 >> 8) as u8, (did.0 & 0xFF) as u8];
         request.extend_from_slice(data);
 
-        let response = self
-            .transport
-            .request_response(request_id, response_id, &request)
-            .await?;
+        let response = self.request(request_id, response_id, &request).await?;
 
         self.check_positive_response(&response, 0x2E, 3)?;
 
@@ -288,26 +446,11 @@ impl<'a, T: IsoTpTransport> Uds<'a, T> {
         trace!("Sending tester present");
 
         let request = vec![0x3E, 0x00];
-        let response = self
-            .transport
-            .request_response(request_id, response_id, &request)
-            .await?;
+        let response = self.request(request_id, response_id, &request).await?;
 
         self.check_positive_response(&response, 0x3E, 2)?;
+        self.check_sub_function(&response, 0x00)?;
         Ok(())
-    }
-
-    async fn start_tester_present(&mut self, _request_id: CanId) {
-        self.stop_tester_present().await;
-
-        debug!("Starting tester present background task");
-    }
-
-    async fn stop_tester_present(&mut self) {
-        if let Some(task) = self.tester_present_task.take() {
-            task.abort();
-            debug!("Stopped tester present background task");
-        }
     }
 
     fn check_positive_response(
@@ -327,7 +470,7 @@ impl<'a, T: IsoTpTransport> Uds<'a, T> {
                 let neg_response = NegativeResponse::new(service, nrc);
 
                 if neg_response.is_response_pending() {
-                    warn!("Received response pending, may need longer timeout");
+                    warn!("Received response pending after retry budget was exhausted");
                 }
 
                 return Err(Error::UdsNegativeResponse {
@@ -351,6 +494,16 @@ impl<'a, T: IsoTpTransport> Uds<'a, T> {
         Ok(())
     }
 
+    fn check_sub_function(&self, response: &[u8], expected: u8) -> Result<()> {
+        match response.get(1) {
+            Some(actual) if *actual == expected => Ok(()),
+            Some(actual) => Err(Error::protocol(format!(
+                "Sub-function echo mismatch: expected {expected:#04X}, got {actual:#04X}"
+            ))),
+            None => Err(Error::protocol("Response is missing a sub-function echo")),
+        }
+    }
+
     /// Returns the currently active diagnostic session.
     pub fn current_session(&self) -> DiagnosticSession {
         self.current_session
@@ -362,10 +515,164 @@ impl<'a, T: IsoTpTransport> Uds<'a, T> {
     }
 }
 
-impl<'a, T: IsoTpTransport> Drop for Uds<'a, T> {
-    fn drop(&mut self) {
-        if let Some(task) = self.tester_present_task.take() {
-            task.abort();
+fn validate_request_len(payload: &[u8]) -> Result<()> {
+    if payload.is_empty() {
+        return Err(Error::protocol("UDS request must not be empty"));
+    }
+    if payload.len() > MAX_REQUEST_LEN {
+        return Err(Error::protocol(format!(
+            "UDS request is {} bytes, maximum is {MAX_REQUEST_LEN}",
+            payload.len()
+        )));
+    }
+    Ok(())
+}
+
+fn is_response_pending(response: &[u8]) -> bool {
+    response.len() >= 3 && response[0] == 0x7F && response[2] == 0x78
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::transport::IsoTpTransport;
+    use crate::{CanBus, Error};
+    use async_trait::async_trait;
+    use std::collections::VecDeque;
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Default)]
+    struct MockTransport {
+        responses: Arc<Mutex<VecDeque<Result<Vec<u8>>>>>,
+        sent: Arc<Mutex<Vec<Vec<u8>>>>,
+        timeout: Duration,
+    }
+
+    impl MockTransport {
+        fn with_responses(responses: Vec<Result<Vec<u8>>>) -> Self {
+            Self {
+                responses: Arc::new(Mutex::new(VecDeque::from(responses))),
+                sent: Arc::new(Mutex::new(Vec::new())),
+                timeout: Duration::from_secs(1),
+            }
         }
+    }
+
+    #[async_trait]
+    impl IsoTpTransport for MockTransport {
+        async fn send(
+            &mut self,
+            _request_id: CanId,
+            _response_id: CanId,
+            data: &[u8],
+        ) -> Result<()> {
+            self.sent.lock().unwrap().push(data.to_vec());
+            Ok(())
+        }
+
+        async fn receive(&mut self, _request_id: CanId, _response_id: CanId) -> Result<Vec<u8>> {
+            self.responses
+                .lock()
+                .unwrap()
+                .pop_front()
+                .unwrap_or(Err(Error::Timeout))
+        }
+
+        async fn request_response(
+            &mut self,
+            request_id: CanId,
+            response_id: CanId,
+            data: &[u8],
+        ) -> Result<Vec<u8>> {
+            self.send(request_id, response_id, data).await?;
+            self.receive(request_id, response_id).await
+        }
+
+        async fn set_timeout(&mut self, timeout: Duration) {
+            self.timeout = timeout;
+        }
+
+        async fn get_timeout(&self) -> Duration {
+            self.timeout
+        }
+
+        async fn set_can_bus(&mut self, _bus: CanBus) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    fn ids() -> (CanId, CanId) {
+        (CanId::new(0x7E0), CanId::new(0x7E8))
+    }
+
+    #[tokio::test]
+    async fn retries_after_response_pending() {
+        let (req, resp) = ids();
+        let mut transport = MockTransport::with_responses(vec![
+            Ok(vec![0x7F, 0x22, 0x78]),
+            Ok(vec![0x62, 0xF1, 0x90, b'V', b'I', b'N']),
+        ]);
+        let mut uds = Uds::new(&mut transport);
+
+        let data = uds
+            .read_data_by_identifier(req, resp, DataIdentifier::VIN)
+            .await
+            .unwrap();
+        assert_eq!(data, b"VIN");
+        assert_eq!(transport.sent.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn rejects_too_many_response_pending_retries() {
+        let (req, resp) = ids();
+        let responses = (0..=MAX_PENDING_RETRIES)
+            .map(|_| Ok(vec![0x7F, 0x22, 0x78]))
+            .collect();
+        let mut transport = MockTransport::with_responses(responses);
+        let mut uds = Uds::new(&mut transport);
+
+        let err = uds
+            .read_data_by_identifier(req, resp, DataIdentifier::VIN)
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("response pending"));
+    }
+
+    #[tokio::test]
+    async fn rejects_sub_function_echo_mismatch() {
+        let (req, resp) = ids();
+        let mut transport = MockTransport::with_responses(vec![Ok(vec![0x50, 0x02, 0x00, 0x19])]);
+        let mut uds = Uds::new(&mut transport);
+
+        let err = uds
+            .diagnostic_session_control(req, resp, DiagnosticSession::Extended)
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("Sub-function echo mismatch"));
+    }
+
+    #[tokio::test]
+    async fn rejects_empty_and_oversized_requests() {
+        let _transport = MockTransport::default();
+        assert!(validate_request_len(&[]).is_err());
+        assert!(validate_request_len(&vec![0u8; MAX_REQUEST_LEN + 1]).is_err());
+        assert!(validate_request_len(&[0x22, 0xF1, 0x90]).is_ok());
+    }
+
+    #[test]
+    fn session_manager_reenters_expired_session() {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async {
+            let (req, resp) = ids();
+            let mut manager =
+                SessionManager::with_timings(Duration::from_millis(10), Duration::from_millis(50));
+            let mut transport = MockTransport::with_responses(vec![Ok(vec![0x50, 0x03, 0, 0])]);
+            manager.track(req, resp, DiagnosticSession::Extended);
+
+            tokio::time::sleep(Duration::from_millis(60)).await;
+            manager.maintain(&mut transport).await.unwrap();
+
+            assert_eq!(transport.sent.lock().unwrap()[0], vec![0x10, 0x03]);
+        });
     }
 }

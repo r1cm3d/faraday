@@ -151,6 +151,14 @@ impl Module {
         }
     }
 
+    /// Resolves the module that owns a standard UDS request identifier.
+    pub fn from_request_id(request_id: CanId) -> Option<Module> {
+        Module::all()
+            .iter()
+            .copied()
+            .find(|module| module.request_id() == request_id)
+    }
+
     /// Returns the short display name of this module (e.g. `"PCM"`, `"BCM"`).
     pub fn name(&self) -> &'static str {
         match self {
@@ -175,10 +183,12 @@ impl Module {
             Module::Tcm,
             Module::Abs,
             Module::Rcm,
+            Module::Pscm,
             Module::Bcm,
             Module::Ipc,
             Module::Apim,
             Module::Pam,
+            Module::Dsm,
             Module::Hvac,
         ]
     }

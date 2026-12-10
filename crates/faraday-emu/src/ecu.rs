@@ -4,6 +4,8 @@ use crate::config::SimConfig;
 use faraday_core::{protocol::seed_key, CanFrame, CanId};
 use rand::{rngs::SmallRng, Rng, SeedableRng};
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::time::Duration;
+use tracing::debug;
 
 const DEFAULT_SESSION: u8 = 0x01;
 const EXTENDED_SESSION: u8 = 0x03;
@@ -15,6 +17,9 @@ const NRC_SECURITY_ACCESS_DENIED: u8 = 0x33;
 const NRC_INVALID_KEY: u8 = 0x35;
 const NRC_RESPONSE_PENDING: u8 = 0x78;
 const NRC_SERVICE_NOT_SUPPORTED_IN_SESSION: u8 = 0x7F;
+
+/// ISO 14229 S3 server timeout: an open non-default session closes after this idle period.
+const SESSION_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Transport fault injected into every request, for exercising error paths.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -54,11 +59,21 @@ struct PendingRequest {
     next_seq: u8,
 }
 
+struct PendingResponse {
+    response_can_id: u32,
+    buffer: Vec<u8>,
+    next_seq: u8,
+    frames_sent_in_block: u8,
+    block_size: u8,
+}
+
 /// Simulates the response behaviour of the Ford Fusion 2017 SEL ECU modules.
 pub struct SimulatedEcu {
     response_queue: VecDeque<CanFrame>,
     pending_request: Option<PendingRequest>,
+    pending_response: Option<PendingResponse>,
     sessions: HashMap<u32, u8>,
+    session_idle: HashMap<u32, Duration>,
     unlocked: HashSet<(u32, u8)>,
     pending_seeds: HashMap<u32, Vec<u8>>,
     written_blocks: HashMap<(u32, u16), Vec<u8>>,
@@ -67,15 +82,19 @@ pub struct SimulatedEcu {
     state: SimState,
 }
 
+impl Default for SimulatedEcu {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl SimulatedEcu {
     /// Creates a new `SimulatedEcu` with an empty response queue and a seeded RNG.
-    #[cfg(test)]
     pub fn new() -> Self {
         Self::with_config(FaultMode::None, SimConfig::default())
     }
 
     /// Creates a `SimulatedEcu` that injects `fault` into every request.
-    #[cfg(test)]
     pub fn with_fault(fault: FaultMode) -> Self {
         Self::with_config(fault, SimConfig::default())
     }
@@ -85,13 +104,42 @@ impl SimulatedEcu {
         Self {
             response_queue: VecDeque::new(),
             pending_request: None,
+            pending_response: None,
             sessions: HashMap::new(),
+            session_idle: HashMap::new(),
             unlocked: HashSet::new(),
             pending_seeds: HashMap::new(),
             written_blocks: HashMap::new(),
             fault,
             config,
             state: SimState::new(),
+        }
+    }
+
+    /// Advances the simulated clock by `elapsed` for session-timeout purposes.
+    ///
+    /// The PTY server calls this periodically with wall-clock time; tests call it
+    /// with synthetic durations. Any non-default session idle for longer than the
+    /// ISO 14229 S3 timeout (5 s) is dropped back to the default session.
+    pub fn tick(&mut self, elapsed: Duration) {
+        for idle in self.session_idle.values_mut() {
+            *idle += elapsed;
+        }
+
+        let expired: Vec<u32> = self
+            .session_idle
+            .iter()
+            .filter(|(id, idle)| {
+                **idle >= SESSION_TIMEOUT
+                    && self.sessions.get(*id).copied().unwrap_or(DEFAULT_SESSION) != DEFAULT_SESSION
+            })
+            .map(|(id, _)| *id)
+            .collect();
+
+        for id in expired {
+            debug!("Session for {:03X} expired after S3 timeout", id);
+            self.set_session(id, DEFAULT_SESSION);
+            self.session_idle.remove(&id);
         }
     }
 
@@ -104,6 +152,7 @@ impl SimulatedEcu {
             0 => self.handle_single_frame(frame),
             1 => self.handle_first_frame(frame),
             2 => self.handle_consecutive_frame(frame),
+            3 => self.handle_flow_control(frame),
             _ => {}
         }
     }
@@ -138,7 +187,75 @@ impl SimulatedEcu {
         if pending.buffer.len() >= pending.total_len {
             self.dispatch(pending.can_id, &pending.buffer);
         } else {
+            self.send_flow_control(frame.id.id());
             self.pending_request = Some(pending);
+        }
+    }
+
+    fn send_flow_control(&mut self, request_can_id: u32) {
+        let response_id = Self::response_id_for(CanId::new(request_can_id));
+        self.response_queue.push_back(CanFrame::new(
+            response_id,
+            vec![0x30, 0x00, 0x00, 0x55, 0x55, 0x55, 0x55, 0x55],
+        ));
+    }
+
+    fn handle_flow_control(&mut self, frame: &CanFrame) {
+        let Some(mut pending) = self.pending_response.take() else {
+            return;
+        };
+        if frame.data.len() < 3 {
+            self.pending_response = Some(pending);
+            return;
+        }
+        if Self::response_id_for(CanId::new(frame.id.id())).id() != pending.response_can_id {
+            self.pending_response = Some(pending);
+            return;
+        }
+
+        match frame.data[0] & 0x0F {
+            0 => {
+                pending.block_size = frame.data[1];
+                pending.frames_sent_in_block = 0;
+                self.release_pending_frames(&mut pending);
+                if pending.buffer.is_empty() {
+                    self.pending_response = None;
+                } else {
+                    self.pending_response = Some(pending);
+                }
+            }
+            1 => {
+                debug!("Tester sent FC WAIT; holding consecutive frames");
+                self.pending_response = Some(pending);
+            }
+            2 => {
+                debug!("Tester sent FC OVERFLOW; abandoning response");
+                self.pending_response = None;
+            }
+            _ => {
+                self.pending_response = Some(pending);
+            }
+        }
+    }
+
+    fn release_pending_frames(&mut self, pending: &mut PendingResponse) {
+        let response_id = CanId::new(pending.response_can_id);
+        while !pending.buffer.is_empty() {
+            if pending.block_size != 0 && pending.frames_sent_in_block == pending.block_size {
+                break;
+            }
+            let take = pending.buffer.len().min(7);
+            let mut frame_data = vec![0x20 | (pending.next_seq & 0x0F)];
+            frame_data.extend_from_slice(&pending.buffer[..take]);
+            while frame_data.len() < 8 {
+                frame_data.push(0x55);
+            }
+            self.response_queue
+                .push_back(CanFrame::new(response_id, frame_data));
+
+            pending.buffer.drain(..take);
+            pending.next_seq = (pending.next_seq + 1) & 0x0F;
+            pending.frames_sent_in_block = pending.frames_sent_in_block.saturating_add(1);
         }
     }
 
@@ -168,6 +285,8 @@ impl SimulatedEcu {
         if payload.is_empty() {
             return;
         }
+        self.session_idle.insert(request_id, Duration::ZERO);
+        self.pending_response = None;
         let response = match self.fault {
             FaultMode::None => self.generate_response(request_id, payload),
             FaultMode::Timeout | FaultMode::BusError => None,
@@ -620,28 +739,25 @@ impl SimulatedEcu {
             }
             self.response_queue
                 .push_back(CanFrame::new(response_id, frame));
-        } else {
-            let total = data.len() as u16;
-            let mut first = vec![0x10 | ((total >> 8) & 0x0F) as u8, (total & 0xFF) as u8];
-            first.extend_from_slice(&data[..6]);
-            self.response_queue
-                .push_back(CanFrame::new(response_id, first));
-
-            let mut offset = 6;
-            let mut seq = 1u8;
-            while offset < data.len() {
-                let end = (offset + 7).min(data.len());
-                let mut frame = vec![0x20 | (seq & 0x0F)];
-                frame.extend_from_slice(&data[offset..end]);
-                while frame.len() < 8 {
-                    frame.push(0x55);
-                }
-                self.response_queue
-                    .push_back(CanFrame::new(response_id, frame));
-                offset = end;
-                seq = (seq + 1) % 16;
-            }
+            return;
         }
+
+        let total = data.len();
+        let mut first = vec![0x10 | ((total >> 8) & 0x0F) as u8, (total & 0xFF) as u8];
+        first.extend_from_slice(&data[..6]);
+        while first.len() < 8 {
+            first.push(0x55);
+        }
+        self.response_queue
+            .push_back(CanFrame::new(response_id, first));
+
+        self.pending_response = Some(PendingResponse {
+            response_can_id: response_id.id(),
+            buffer: data[6..].to_vec(),
+            next_seq: 1,
+            frames_sent_in_block: 0,
+            block_size: 0,
+        });
     }
 }
 
@@ -841,7 +957,7 @@ mod tests {
         }
         ecu.process_frame(&CanFrame::new(CanId::new(0x7DF), second));
 
-        let response = drain_iso_tp(&mut ecu);
+        let response = drain_iso_tp(&mut ecu, 0x7DF);
         assert_eq!(response[0], 0x41);
         let mut offset = 1;
         for pid in pids {
@@ -900,7 +1016,12 @@ mod tests {
             wrong.push(0x55);
         }
         ecu.process_frame(&CanFrame::new(CanId::new(0x7DF), wrong));
-        assert!(ecu.pop_response().is_none());
+
+        let fc = ecu
+            .pop_response()
+            .expect("flow control for accepted first frame");
+        assert_eq!((fc.data[0] & 0xF0) >> 4, 3);
+        assert!(ecu.pop_response().is_none(), "request was dropped");
 
         let mut correct = vec![0x21];
         correct.extend_from_slice(&[0x11, 0x2F, 0x42, 0x46]);
@@ -912,30 +1033,148 @@ mod tests {
     }
 
     #[test]
+    fn sends_flow_control_for_multiframe_request() {
+        let mut ecu = SimulatedEcu::new();
+        let mut first = vec![0x10, 0x0A];
+        first.extend_from_slice(&[0x01, 0x0C, 0x0D, 0x05, 0x0F, 0x10]);
+        ecu.process_frame(&CanFrame::new(CanId::new(0x726), first));
+
+        let fc = ecu.pop_response().unwrap();
+        assert_eq!(fc.id, CanId::new(0x72E), "FC goes out on the response ID");
+        assert_eq!((fc.data[0] & 0xF0) >> 4, 3, "FC PCI type");
+        assert_eq!(fc.data[0] & 0x0F, 0, "ContinueToSend status");
+        assert_eq!(fc.data[1], 0, "block size 0 (send all)");
+        assert_eq!(fc.data[2], 0, "STmin 0");
+    }
+
+    #[test]
+    fn holds_consecutive_response_frames_until_flow_control() {
+        let mut ecu = SimulatedEcu::new();
+        send_request(&mut ecu, 0x7E0, &[0x22, 0xF1, 0x90]);
+
+        let ff = ecu.pop_response().unwrap();
+        assert_eq!((ff.data[0] & 0xF0) >> 4, 1, "response first frame");
+        assert!(
+            ecu.pop_response().is_none(),
+            "consecutive frames must wait for the tester's FC"
+        );
+
+        ecu.process_frame(&CanFrame::new(
+            CanId::new(0x7E0),
+            vec![0x30, 0x00, 0x00, 0x55, 0x55, 0x55, 0x55, 0x55],
+        ));
+
+        let mut payload = ff.data[2..8].to_vec();
+        while let Some(cf) = ecu.pop_response() {
+            payload.extend_from_slice(&cf.data[1..]);
+        }
+        payload.truncate(20);
+        assert_eq!(payload[..3], [0x62, 0xF1, 0x90]);
+        assert_eq!(&payload[3..], b"1FA6P8TH5H5123456");
+    }
+
+    #[test]
+    fn consecutive_frames_respect_block_size() {
+        let mut ecu = SimulatedEcu::new();
+        send_request(&mut ecu, 0x7E0, &[0x22, 0xF1, 0x90]);
+        let ff = ecu.pop_response().unwrap();
+        let mut payload = ff.data[2..8].to_vec();
+
+        ecu.process_frame(&CanFrame::new(
+            CanId::new(0x7E0),
+            vec![0x30, 0x01, 0x00, 0x55, 0x55, 0x55, 0x55, 0x55],
+        ));
+        let first_cf = ecu.pop_response().unwrap();
+        assert_eq!((first_cf.data[0] & 0xF0) >> 4, 2);
+        payload.extend_from_slice(&first_cf.data[1..]);
+        assert!(
+            ecu.pop_response().is_none(),
+            "block size 1 stops the stream"
+        );
+
+        ecu.process_frame(&CanFrame::new(
+            CanId::new(0x7E0),
+            vec![0x30, 0x00, 0x00, 0x55, 0x55, 0x55, 0x55, 0x55],
+        ));
+        while let Some(cf) = ecu.pop_response() {
+            payload.extend_from_slice(&cf.data[1..]);
+        }
+        payload.truncate(20);
+        assert_eq!(payload[..3], [0x62, 0xF1, 0x90]);
+        assert_eq!(&payload[3..], b"1FA6P8TH5H5123456");
+    }
+
+    #[test]
+    fn session_survives_tester_present_refresh() {
+        let mut ecu = SimulatedEcu::new();
+        send_request(&mut ecu, 0x726, &[0x10, EXTENDED_SESSION]);
+        drain_iso_tp(&mut ecu, 0x726);
+
+        for _ in 0..4 {
+            ecu.tick(Duration::from_secs(2));
+            send_request(&mut ecu, 0x726, &[0x3E, 0x00]);
+            assert_eq!(drain_iso_tp(&mut ecu, 0x726), vec![0x7E, 0x00]);
+        }
+
+        send_request(&mut ecu, 0x726, &[0x27, ASBUILT_ACCESS_LEVEL]);
+        let response = drain_iso_tp(&mut ecu, 0x726);
+        assert_eq!(response[..2], [0x67, ASBUILT_ACCESS_LEVEL]);
+    }
+
+    #[test]
+    fn session_expires_after_s3_timeout() {
+        let mut ecu = SimulatedEcu::new();
+        send_request(&mut ecu, 0x726, &[0x10, EXTENDED_SESSION]);
+        drain_iso_tp(&mut ecu, 0x726);
+
+        ecu.tick(Duration::from_secs(2));
+        send_request(&mut ecu, 0x726, &[0x27, ASBUILT_ACCESS_LEVEL]);
+        assert_eq!(
+            drain_iso_tp(&mut ecu, 0x726)[..2],
+            [0x67, ASBUILT_ACCESS_LEVEL]
+        );
+
+        ecu.tick(Duration::from_secs(5));
+
+        send_request(&mut ecu, 0x726, &[0x27, ASBUILT_ACCESS_LEVEL]);
+        assert_eq!(
+            drain_iso_tp(&mut ecu, 0x726),
+            vec![
+                NEGATIVE_RESPONSE,
+                0x27,
+                NRC_SERVICE_NOT_SUPPORTED_IN_SESSION
+            ]
+        );
+    }
+
+    #[test]
     fn security_access_unlocks_multiframe_write_and_readback() {
         let mut ecu = SimulatedEcu::new();
 
         send_request(&mut ecu, 0x726, &[0x10, EXTENDED_SESSION]);
-        assert_eq!(drain_iso_tp(&mut ecu)[..2], [0x50, EXTENDED_SESSION]);
+        assert_eq!(drain_iso_tp(&mut ecu, 0x726)[..2], [0x50, EXTENDED_SESSION]);
 
         send_request(&mut ecu, 0x726, &[0x27, ASBUILT_ACCESS_LEVEL]);
-        let seed_response = drain_iso_tp(&mut ecu);
+        let seed_response = drain_iso_tp(&mut ecu, 0x726);
         assert_eq!(seed_response[..2], [0x67, ASBUILT_ACCESS_LEVEL]);
         let key = seed_key::compute_key(&seed_response[2..], ASBUILT_ACCESS_LEVEL).unwrap();
 
         let mut key_request = vec![0x27, ASBUILT_ACCESS_LEVEL + 1];
         key_request.extend_from_slice(&key);
         send_request(&mut ecu, 0x726, &key_request);
-        assert_eq!(drain_iso_tp(&mut ecu), vec![0x67, ASBUILT_ACCESS_LEVEL + 1]);
+        assert_eq!(
+            drain_iso_tp(&mut ecu, 0x726),
+            vec![0x67, ASBUILT_ACCESS_LEVEL + 1]
+        );
 
         let data = [0x00, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00];
         let mut write_request = vec![0x2E, 0x07, 0x01];
         write_request.extend_from_slice(&data);
         send_request(&mut ecu, 0x726, &write_request);
-        assert_eq!(drain_iso_tp(&mut ecu), vec![0x6E, 0x07, 0x01]);
+        assert_eq!(drain_iso_tp(&mut ecu, 0x726), vec![0x6E, 0x07, 0x01]);
 
         send_request(&mut ecu, 0x726, &[0x22, 0x07, 0x01]);
-        let readback = drain_iso_tp(&mut ecu);
+        let readback = drain_iso_tp(&mut ecu, 0x726);
         assert_eq!(readback[..3], [0x62, 0x07, 0x01]);
         assert_eq!(readback[3..], data);
     }
@@ -945,7 +1184,7 @@ mod tests {
         let mut ecu = SimulatedEcu::new();
         send_request(&mut ecu, 0x726, &[0x27, ASBUILT_ACCESS_LEVEL]);
         assert_eq!(
-            drain_iso_tp(&mut ecu),
+            drain_iso_tp(&mut ecu, 0x726),
             vec![
                 NEGATIVE_RESPONSE,
                 0x27,
@@ -959,7 +1198,7 @@ mod tests {
         let mut ecu = SimulatedEcu::new();
         send_request(&mut ecu, 0x726, &[0x2E, 0x07, 0x01, 0x00]);
         assert_eq!(
-            drain_iso_tp(&mut ecu),
+            drain_iso_tp(&mut ecu, 0x726),
             vec![
                 NEGATIVE_RESPONSE,
                 0x2E,
@@ -972,10 +1211,10 @@ mod tests {
     fn write_requires_security_access() {
         let mut ecu = SimulatedEcu::new();
         send_request(&mut ecu, 0x726, &[0x10, EXTENDED_SESSION]);
-        drain_iso_tp(&mut ecu);
+        drain_iso_tp(&mut ecu, 0x726);
         send_request(&mut ecu, 0x726, &[0x2E, 0x07, 0x01, 0x00]);
         assert_eq!(
-            drain_iso_tp(&mut ecu),
+            drain_iso_tp(&mut ecu, 0x726),
             vec![NEGATIVE_RESPONSE, 0x2E, NRC_SECURITY_ACCESS_DENIED]
         );
     }
@@ -984,9 +1223,9 @@ mod tests {
     fn rejects_wrong_key() {
         let mut ecu = SimulatedEcu::new();
         send_request(&mut ecu, 0x726, &[0x10, EXTENDED_SESSION]);
-        drain_iso_tp(&mut ecu);
+        drain_iso_tp(&mut ecu, 0x726);
         send_request(&mut ecu, 0x726, &[0x27, ASBUILT_ACCESS_LEVEL]);
-        let seed_response = drain_iso_tp(&mut ecu);
+        let seed_response = drain_iso_tp(&mut ecu, 0x726);
         let mut key = seed_key::compute_key(&seed_response[2..], ASBUILT_ACCESS_LEVEL).unwrap();
         key[0] ^= 0xFF;
 
@@ -994,7 +1233,7 @@ mod tests {
         key_request.extend_from_slice(&key);
         send_request(&mut ecu, 0x726, &key_request);
         assert_eq!(
-            drain_iso_tp(&mut ecu),
+            drain_iso_tp(&mut ecu, 0x726),
             vec![NEGATIVE_RESPONSE, 0x27, NRC_INVALID_KEY]
         );
     }
@@ -1003,23 +1242,23 @@ mod tests {
     fn session_change_resets_security_access() {
         let mut ecu = SimulatedEcu::new();
         send_request(&mut ecu, 0x726, &[0x10, EXTENDED_SESSION]);
-        drain_iso_tp(&mut ecu);
+        drain_iso_tp(&mut ecu, 0x726);
         send_request(&mut ecu, 0x726, &[0x27, ASBUILT_ACCESS_LEVEL]);
-        let seed_response = drain_iso_tp(&mut ecu);
+        let seed_response = drain_iso_tp(&mut ecu, 0x726);
         let key = seed_key::compute_key(&seed_response[2..], ASBUILT_ACCESS_LEVEL).unwrap();
         let mut key_request = vec![0x27, ASBUILT_ACCESS_LEVEL + 1];
         key_request.extend_from_slice(&key);
         send_request(&mut ecu, 0x726, &key_request);
-        drain_iso_tp(&mut ecu);
+        drain_iso_tp(&mut ecu, 0x726);
 
         send_request(&mut ecu, 0x726, &[0x10, DEFAULT_SESSION]);
-        drain_iso_tp(&mut ecu);
+        drain_iso_tp(&mut ecu, 0x726);
         send_request(&mut ecu, 0x726, &[0x10, EXTENDED_SESSION]);
-        drain_iso_tp(&mut ecu);
+        drain_iso_tp(&mut ecu, 0x726);
 
         send_request(&mut ecu, 0x726, &[0x2E, 0x07, 0x01, 0x00]);
         assert_eq!(
-            drain_iso_tp(&mut ecu),
+            drain_iso_tp(&mut ecu, 0x726),
             vec![NEGATIVE_RESPONSE, 0x2E, NRC_SECURITY_ACCESS_DENIED]
         );
     }
@@ -1036,7 +1275,7 @@ mod tests {
         let mut ecu = SimulatedEcu::with_fault(FaultMode::Negative);
         send_request(&mut ecu, 0x726, &[0x10, EXTENDED_SESSION]);
         assert_eq!(
-            drain_iso_tp(&mut ecu),
+            drain_iso_tp(&mut ecu, 0x726),
             vec![NEGATIVE_RESPONSE, 0x10, NRC_CONDITIONS_NOT_CORRECT]
         );
     }
@@ -1046,7 +1285,7 @@ mod tests {
         let mut ecu = SimulatedEcu::with_fault(FaultMode::Pending);
         send_request(&mut ecu, 0x726, &[0x22, 0xF1, 0x90]);
         assert_eq!(
-            drain_iso_tp(&mut ecu),
+            drain_iso_tp(&mut ecu, 0x726),
             vec![NEGATIVE_RESPONSE, 0x22, NRC_RESPONSE_PENDING]
         );
     }
@@ -1060,7 +1299,7 @@ mod tests {
         };
         let mut ecu = SimulatedEcu::with_config(FaultMode::None, config);
         send_request(&mut ecu, 0x7DF, &[0x01, 0x0C, 0x42]);
-        let response = drain_iso_tp(&mut ecu);
+        let response = drain_iso_tp(&mut ecu, 0x7DF);
 
         assert_eq!(response[0], 0x41);
         assert_eq!(response[1], 0x0C);
@@ -1083,7 +1322,7 @@ mod tests {
         };
         let mut ecu = SimulatedEcu::with_config(FaultMode::None, config);
         send_request(&mut ecu, 0x7DF, &[0x09, 0x02]);
-        let response = drain_iso_tp(&mut ecu);
+        let response = drain_iso_tp(&mut ecu, 0x7DF);
         assert_eq!(response[..3], [0x49, 0x02, 0x01]);
         assert_eq!(&response[3..], b"3FA6P0H7XHR123456");
     }
@@ -1098,6 +1337,7 @@ mod tests {
 
         for fixture in fixtures {
             let mut ecu = SimulatedEcu::new();
+            let mut last_request_id = 0u32;
             for line in fixture.lines() {
                 let line = line.trim();
                 if line.is_empty() || line.starts_with('#') {
@@ -1109,10 +1349,11 @@ mod tests {
                         let id = u32::from_str_radix(parts.next().unwrap(), 16).unwrap();
                         let payload = hex::decode(parts.next().unwrap()).unwrap();
                         send_request(&mut ecu, id, &payload);
+                        last_request_id = id;
                     }
                     Some("RESP") => {
                         let expected = hex::decode(parts.next().unwrap()).unwrap();
-                        let actual = drain_iso_tp(&mut ecu);
+                        let actual = drain_iso_tp(&mut ecu, last_request_id);
                         assert_eq!(actual, expected, "fixture line: {line}");
                     }
                     other => panic!("unexpected fixture line ({other:?}): {line}"),
@@ -1161,8 +1402,14 @@ mod tests {
         }
     }
 
-    fn drain_iso_tp(ecu: &mut SimulatedEcu) -> Vec<u8> {
-        let first = ecu.pop_response().expect("response frame");
+    fn drain_iso_tp(ecu: &mut SimulatedEcu, request_can_id: u32) -> Vec<u8> {
+        let first = loop {
+            let frame = ecu.pop_response().expect("response frame");
+            if (frame.data[0] & 0xF0) >> 4 == 3 {
+                continue;
+            }
+            break frame;
+        };
         let pci = (first.data[0] & 0xF0) >> 4;
         if pci == 0 {
             let len = (first.data[0] & 0x0F) as usize;
@@ -1171,6 +1418,11 @@ mod tests {
         assert_eq!(pci, 1, "expected first frame");
         let total = (((first.data[0] & 0x0F) as usize) << 8) | first.data[1] as usize;
         let mut payload = first.data[2..8].to_vec();
+
+        ecu.process_frame(&CanFrame::new(
+            CanId::new(request_can_id),
+            vec![0x30, 0x00, 0x00, 0x55, 0x55, 0x55, 0x55, 0x55],
+        ));
         while payload.len() < total {
             let cf = ecu.pop_response().expect("consecutive frame");
             payload.extend_from_slice(&cf.data[1..]);

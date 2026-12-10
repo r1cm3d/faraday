@@ -21,25 +21,20 @@ impl<T: IsoTpTransport> CommandExecutor<T> {
     pub async fn read_asbuilt_block(&mut self, module: Module, did: u16) -> Result<Vec<u8>> {
         info!("Reading as-built block DID {:04X} from {:?}", did, module);
 
-        self.transport.set_can_bus(module.bus()).await?;
+        self.ensure_session(module, DiagnosticSession::Extended)
+            .await?;
 
-        {
+        let data = {
             let mut uds = Uds::new(&mut self.transport);
-            uds.diagnostic_session_control(
+            uds.read_data_by_identifier(
                 module.request_id(),
                 module.response_id(),
-                DiagnosticSession::Extended,
+                DataIdentifier(did),
             )
-            .await?;
-        }
-
-        let mut uds = Uds::new(&mut self.transport);
-        uds.read_data_by_identifier(
-            module.request_id(),
-            module.response_id(),
-            DataIdentifier(did),
-        )
-        .await
+            .await?
+        };
+        self.sessions_mut().touch();
+        Ok(data)
     }
 }
 
@@ -53,6 +48,7 @@ mod tests {
     struct MockTransport {
         bus_calls: Arc<Mutex<Vec<CanBus>>>,
         block_data: Vec<u8>,
+        last_request: Vec<u8>,
     }
 
     impl MockTransport {
@@ -60,35 +56,41 @@ mod tests {
             Self {
                 bus_calls: Arc::new(Mutex::new(Vec::new())),
                 block_data,
+                last_request: Vec::new(),
             }
         }
     }
 
     #[async_trait]
     impl IsoTpTransport for MockTransport {
-        async fn send(&mut self, _req: CanId, _data: &[u8]) -> Result<()> {
+        async fn send(&mut self, _req: CanId, _resp: CanId, data: &[u8]) -> Result<()> {
+            self.last_request = data.to_vec();
             Ok(())
         }
 
         async fn receive(&mut self, _req: CanId, _resp: CanId) -> Result<Vec<u8>> {
-            Ok(self.block_data.clone())
+            let request = &self.last_request;
+            match request.first().copied() {
+                Some(0x10) => Ok(vec![0x50, request[1], 0x00, 0x19, 0x01, 0xF4]),
+                Some(0x22) => {
+                    let mut resp = vec![0x62, request[1], request[2]];
+                    resp.extend_from_slice(&self.block_data);
+                    Ok(resp)
+                }
+                Some(0x3E) => Ok(vec![0x7E, 0x00]),
+                Some(service) => Ok(vec![0x7F, service, 0x11]),
+                None => Err(crate::Error::protocol("no request sent")),
+            }
         }
 
         async fn request_response(
             &mut self,
-            _req: CanId,
-            _resp: CanId,
+            req: CanId,
+            resp: CanId,
             data: &[u8],
         ) -> Result<Vec<u8>> {
-            if data[0] == 0x10 {
-                return Ok(vec![0x50, data[1], 0x00, 0x19, 0x01, 0xF4]);
-            }
-            if data[0] == 0x22 {
-                let mut resp = vec![0x62, data[1], data[2]];
-                resp.extend_from_slice(&self.block_data);
-                return Ok(resp);
-            }
-            Ok(vec![0x7F, data[0], 0x11])
+            self.send(req, resp, data).await?;
+            self.receive(req, resp).await
         }
 
         async fn set_timeout(&mut self, _timeout: std::time::Duration) {}

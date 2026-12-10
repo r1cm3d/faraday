@@ -5,19 +5,15 @@ Creates a virtual serial port (PTY) that speaks the ELM327/STN text protocol,
 allowing faraday to connect as if it were a real OBD-II adapter.
 */
 
-mod config;
-mod ecu;
-mod handler;
 mod pty;
 
 use anyhow::{Context, Result};
 use clap::Parser;
-use config::SimConfig;
-use ecu::FaultMode;
-use handler::EcuHandler;
+use faraday_emu::{config::SimConfig, ecu::FaultMode, handler::EcuHandler};
 use pty::PtyPair;
 use std::os::unix::io::{AsRawFd, OwnedFd};
 use std::path::PathBuf;
+use std::time::Duration;
 use tokio::io::unix::AsyncFd;
 use tokio::signal;
 use tracing::info;
@@ -104,9 +100,16 @@ async fn main() -> Result<()> {
 async fn io_loop(async_fd: &AsyncFd<OwnedFd>, handler: &mut EcuHandler) -> Result<()> {
     let fd = async_fd.as_raw_fd();
     let mut line_buf: Vec<u8> = Vec::with_capacity(128);
+    let tick_interval = Duration::from_millis(200);
 
     loop {
-        let mut guard = async_fd.readable().await?;
+        let mut guard = match tokio::time::timeout(tick_interval, async_fd.readable()).await {
+            Ok(guard) => guard?,
+            Err(_) => {
+                handler.tick(tick_interval);
+                continue;
+            }
+        };
         let mut buf = [0u8; 256];
 
         match guard.try_io(|_| nix::unistd::read(fd, &mut buf).map_err(std::io::Error::from)) {

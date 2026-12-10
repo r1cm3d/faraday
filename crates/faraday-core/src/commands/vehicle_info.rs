@@ -28,19 +28,27 @@ impl<T: IsoTpTransport> CommandExecutor<T> {
     /// Reads the Vehicle Identification Number via OBD-II Mode 09 PID 02.
     pub async fn read_vin(&mut self) -> Result<String> {
         info!("Reading VIN via J1979");
+        self.select_bus(Module::Pcm).await?;
         let mut j1979 = J1979::new(&mut self.transport);
-        j1979.read_vin(Module::Pcm.response_id()).await
+        j1979
+            .read_vin(Module::Pcm.request_id(), Module::Pcm.response_id())
+            .await
     }
 
     /// Reads the VIN from `module` via UDS DID `0xF190`.
     pub async fn read_vin_uds(&mut self, module: Module) -> Result<String> {
         info!("Reading VIN via UDS from {:?}", module);
-        self.read_string_did(
-            module.request_id(),
-            module.response_id(),
-            DataIdentifier::VIN,
-        )
-        .await
+        self.select_bus(module).await?;
+        self.maintain_session(module).await?;
+        let vin = self
+            .read_string_did(
+                module.request_id(),
+                module.response_id(),
+                DataIdentifier::VIN,
+            )
+            .await?;
+        self.sessions_mut().touch();
+        Ok(vin)
     }
 
     /// Reads software number, hardware number, supplier ID, manufacturing date, and serial number
@@ -48,15 +56,8 @@ impl<T: IsoTpTransport> CommandExecutor<T> {
     pub async fn read_ecu_info(&mut self, module: Module) -> Result<EcuInfo> {
         info!("Reading ECU information from {:?}", module);
 
-        {
-            let mut uds = Uds::new(&mut self.transport);
-            uds.diagnostic_session_control(
-                module.request_id(),
-                module.response_id(),
-                DiagnosticSession::Extended,
-            )
+        self.ensure_session(module, DiagnosticSession::Extended)
             .await?;
-        }
 
         let req = module.request_id();
         let resp = module.response_id();
@@ -82,6 +83,7 @@ impl<T: IsoTpTransport> CommandExecutor<T> {
             .await
             .ok();
 
+        self.sessions_mut().touch();
         Ok(EcuInfo {
             module,
             software_number,
@@ -99,21 +101,51 @@ impl<T: IsoTpTransport> CommandExecutor<T> {
         response_id: crate::CanId,
         did: DataIdentifier,
     ) -> Result<Vec<u8>> {
-        let mut uds = Uds::new(&mut self.transport);
-        uds.read_data_by_identifier(request_id, response_id, did)
-            .await
+        if let Some(module) = Module::from_request_id(request_id) {
+            self.select_bus(module).await?;
+            self.maintain_session(module).await?;
+        }
+        let data = {
+            let mut uds = Uds::new(&mut self.transport);
+            uds.read_data_by_identifier(request_id, response_id, did)
+                .await?
+        };
+        self.sessions_mut().touch();
+        Ok(data)
     }
 
     /// Sends a UDS `DiagnosticSessionControl` (0x10) request to switch `session` on the given ECU.
+    ///
+    /// Re-uses an already-active session for the same module instead of re-sending 0x10.
     pub async fn diagnostic_session_control(
         &mut self,
         request_id: crate::CanId,
         response_id: crate::CanId,
         session: DiagnosticSession,
     ) -> Result<()> {
-        let mut uds = Uds::new(&mut self.transport);
-        uds.diagnostic_session_control(request_id, response_id, session)
-            .await
+        if self.sessions.active_for(request_id) == Some(session) {
+            if let Some(module) = Module::from_request_id(request_id) {
+                self.select_bus(module).await?;
+                self.maintain_session(module).await?;
+            } else {
+                self.sessions.touch();
+            }
+            return Ok(());
+        }
+
+        if let Some(module) = Module::from_request_id(request_id) {
+            if self.sessions.active_for(request_id).is_some() {
+                self.sessions.end(&mut self.transport).await?;
+            }
+            self.select_bus(module).await?;
+        }
+        {
+            let mut uds = Uds::new(&mut self.transport);
+            uds.diagnostic_session_control(request_id, response_id, session)
+                .await?;
+        }
+        self.sessions_mut().track(request_id, response_id, session);
+        Ok(())
     }
 }
 

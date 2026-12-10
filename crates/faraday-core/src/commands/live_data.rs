@@ -10,8 +10,11 @@ impl<T: IsoTpTransport> CommandExecutor<T> {
     /// Reads live OBD-II data for the given set of PIDs from `module`.
     pub async fn read_live_data(&mut self, module: Module, pids: &[Pid]) -> Result<Vec<PidValue>> {
         info!("Reading live data from {:?} for PIDs: {:?}", module, pids);
+        self.select_bus(module).await?;
         let mut j1979 = J1979::new(&mut self.transport);
-        j1979.read_live_data(module.response_id(), pids).await
+        j1979
+            .read_live_data(module.request_id(), module.response_id(), pids)
+            .await
     }
 
     /// Reads the core engine PIDs: RPM, load, coolant temp, vehicle speed, throttle.

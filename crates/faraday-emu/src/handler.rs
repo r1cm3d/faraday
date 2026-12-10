@@ -33,7 +33,6 @@ pub struct EcuHandler {
 
 impl EcuHandler {
     /// Creates a new handler whose ECU injects `fault` into every request.
-    #[cfg(test)]
     pub fn with_fault(fault: FaultMode) -> Self {
         Self::with_config(fault, SimConfig::default())
     }
@@ -43,6 +42,11 @@ impl EcuHandler {
         Self {
             ecu: SimulatedEcu::with_config(fault, config),
         }
+    }
+
+    /// Advances the simulated clock for session-timeout handling.
+    pub fn tick(&mut self, elapsed: std::time::Duration) {
+        self.ecu.tick(elapsed);
     }
 
     /// Parses a text line received from the serial port into an [`StnCommand`].
