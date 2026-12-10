@@ -12,7 +12,7 @@
 
 ## Goal
 
-Make it possible to prove behavior without a vehicle, including writes. Today the emulator only answers single-frame read requests, so write, restore, and profile paths have no automated coverage at all.
+Make it possible to prove behavior without a vehicle, including writes. At the start of M1 the emulator answered only single-frame read requests, so write, restore, and profile paths had no automated coverage at all.
 
 ## Scope
 
