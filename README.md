@@ -32,15 +32,15 @@ The honest headline is **Done**. “Built” is useful context for how much work
 | J1979 / OBD-II | 12% | 85% | 75% | Modes 02/05/06/08, Mode 09 CalID/CVN, DTC descriptions |
 | UDS services | 12% | 90% | 75% | `0x19`, hardware validation of keepalive/`0x78` timings |
 | ISO-TP transport | 10% | 95% | 85% | Hardware validation of BS/STmin timings and padding on a real adapter |
-| Link / adapters / CAN switching | 8% | 65% | 40% | Generic ELM327, SocketCAN/BT, real STN validation |
+| Link / adapters / CAN switching | 8% | 90% | 75% | Real STN/ELM327 adapter validation (HIL); Bluetooth remains unsupported |
 | As-built model and catalog | 12% | 85% | 70% | Bit positions and checksums need hardware validation; diff/raw output (M5) |
 | Write safety and security access | 15% | 75% | 45% | Real seed/key, HIL write/rollback runs, hardware validation of the safety gates |
 | CLI and profiles | 8% | 100% | 90% | Complete: all documented commands and flags exist; minor polish deferred to M9 |
 | TUI diagnostics | 8% | 95% | 85% | Hardware validation of the new DIDs (M8); render snapshot tests |
 | Emulator | 5% | 100% | 100% | Complete: multi-frame with FC handshake, `0x27`/`0x2E`, session/security state with S3 timeout, fault injection, refusal/rollback knobs, configurable scenarios |
 | Tests / CI / hardware validation | 6% | 88% | 72% | HIL validation |
-| Docs and packaging | 4% | 75% | 45% | Align docs with actual CLI, correct phase claims, release packaging |
-| **Total** | **100%** | **88%** | **72%** | |
+| Docs and packaging | 4% | 80% | 50% | Doc reconciliation sweep and release packaging (M9) |
+| **Total** | **100%** | **88%** | **73%** | |
 
 ### Summary
 
@@ -76,8 +76,10 @@ Detailed findings behind each score live in [`docs/GAP_ANALYSIS.md`](docs/GAP_AN
 **Target Vehicle:** Ford Fusion 2017 SEL (Brazilian/Mercosur market, assembled in Hermosillo)
 
 **Supported Adapters:**
-- Primary: Vgate vLinker FS (USB/Bluetooth variants)
-- Compatible: OBDLink EX, ELS27 with STN chips
+- Primary: Vgate vLinker FS USB (STN — full support incl. MS-CAN switching; auto-detected)
+- Generic ELM327-compatible adapters (HS-CAN only; auto-detected with an actionable MS-CAN refusal)
+- Linux SocketCAN interfaces (`can0`/`vcan0`, raw AF_CAN)
+- Bluetooth adapters: unsupported (documented in `docs/Adapters.md`)
 
 **CAN Bus Architecture:**
 - **HS-CAN** (500 kbps): PCM, TCM, ABS, RCM, PSCM - pins 6/14

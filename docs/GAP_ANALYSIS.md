@@ -68,13 +68,11 @@ M3 (`8c52120ea47f`) closed most of this section. Remaining items are listed belo
 
 ### 4. CLI and Operations
 
-- **Only `VLinkerFs` is supported.** No generic ELM327, no automatic adapter detection, no Bluetooth, no SocketCAN. The README's list of compatible adapters is not reflected in code.
-- The vLinker STN command sequence (`ATZ`, `STI`, `STSLBRP`, `STFAP`, `STCP 24/25`, `STPX`, `STRX`) is untested against real hardware. There is no fallback or capability probing.
-- `ModuleArg` is missing `Hvac` (`crates/faraday-cli/src/cli.rs:214-236`), so the CLI cannot target HVAC even though the TUI does. `Module::all()` also omits `Pscm` and `Dsm` (`crates/faraday-core/src/types.rs:172-184`).
-- No `ecu-info` command despite `CommandExecutor::read_ecu_info`.
-- No feature-list command, no output format selection, no diff command.
-- `profile apply` opens a new adapter connection for every feature (`crates/faraday-cli/src/commands/profile.rs:107-115`), does not verify the profile VIN, and leaves the vehicle in a partially applied state if a later feature fails.
-- `docs/AsBuilt.md` documents `--block`, `--byte`, `--bit`, `--commit`, and `write-did`, none of which exist in the CLI.
+M5 and M7 closed most of this section.
+
+- **Closed in M7.** Generic ELM327 link, STI/ATI capability probing with auto-detection, and the SocketCAN link; Bluetooth is documented as unsupported. The README adapter list now matches the code.
+- **The vLinker STN command sequence** (`ATZ`, `STI`, `STSLBRP`, `STFAP`, `STCP 24/25`, `STPX`, `STRX`) is emulator-validated; optional STN commands answering `?` are skipped with a log line. Real-hardware validation of the sequence and timing is an M8/M9 HIL item.
+- **Closed in M5.** `ModuleArg` includes `Hvac`, `Module::all()` includes `Pscm`/`Dsm`, `ecu-info`/feature listing/diff/`--output` formats exist, `profile apply` uses one connection with a VIN guard and atomic rollback, and `docs/AsBuilt.md` matches the CLI.
 
 ### 5. TUI
 

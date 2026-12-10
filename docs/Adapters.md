@@ -226,83 +226,85 @@ faraday --adapter obdlink --manual-switching read-did --module bcm 0xF190
 
 ## Adapter Configuration in Faraday
 
-### Automatic Detection
+### Automatic Detection (M7)
+
+Faraday probes the adapter during every connection and selects the matching
+driver — no adapter name or configuration file is needed:
+
+1. `STI` is sent; a response identifying STN/vLinker/OBDLink selects the STN
+   driver with the full command set (HS-CAN + MS-CAN switching).
+2. An ELM327 identity (or `?` on `STI` plus an ELM327 `ATI`) selects the
+   generic ELM327 driver.
+3. Anything else fails immediately with the identity the adapter reported and
+   the supported kinds — never a timeout:
+
 ```bash
-# Faraday auto-detects compatible adapters
-faraday scan-adapters
+# Any command auto-detects the adapter at --adapter
+faraday --adapter /dev/ttyUSB0 vin
 
-# Output:
-# Found: vLinker FS (USB) - /dev/ttyUSB0
-# Found: OBDLink EX (Bluetooth) - vLinker_12345
+# An unrecognized adapter fails fast:
+#   Unsupported operation: unrecognized adapter identity
+#   (STI: "WeirdAdapter 9000", ...); faraday supports STN-based adapters
+#   (vLinker FS, OBDLink) and ELM327-compatible adapters
 ```
 
-### Manual Configuration
-```bash
-# Specify adapter explicitly
-faraday --adapter vlinker-usb --device /dev/ttyUSB0 read-dtc
+### Implemented Adapter Matrix
 
-# With custom timeout
-faraday --adapter vlinker-usb --device /dev/ttyUSB0 --timeout 5000 session --module bcm extended
-```
+| Driver | Command set | HS-CAN | MS-CAN switching | Detection | Status |
+|---|---|---|---|---|---|
+| `VLinkerFs` (STN) | STN1170/STN2120 (`STPX`/`STRX`/`STCP`) | ✅ | ✅ `STCP 24/25` | `STI` identity | Validated against `faraday-emu`; hardware validation pending (HIL) |
+| `Elm327` (generic) | Original ELM327 (`ATSH` + payload, `ATH1`) | ✅ | ❌ actionable error | `ATI` / `STI` fallback | Validated against `faraday-emu` (`--elm-only`); hardware validation pending |
+| `SocketCanLink` | Linux raw `AF_CAN` sockets | ✅ | per-interface bitrate | interface name (`--socketcan`-style path planning) | Loopback-tested against `vcan0`; CI creates the interface |
+| Bluetooth | — | — | — | — | **Unsupported**: cannot be validated without a Bluetooth adapter; deferred |
+| Windows | — | — | — | — | **Unsupported** (out of scope) |
 
-### Adapter-Specific Settings
-```yaml
-# ~/.config/faraday/config.yml
-adapters:
-  vlinker-usb:
-    device: /dev/ttyUSB0
-    baud_rate: 38400
-    timeout_ms: 2000
+### Platform Support
 
-  obdlink-bt:
-    device: "OBDLink_EX_12345"
-    timeout_ms: 5000
-    manual_switching: true
-```
+| Component | Linux | macOS | Windows |
+|---|---|---|---|
+| `faraday` CLI (serial adapters) | ✅ | ✅ (untested, serialport-based) | ❌ out of scope |
+| `faraday-tui` (PTY/serial adapters) | ✅ | ✅ (untested) | ❌ out of scope |
+| `faraday-emu` (PTY-based) | ✅ | ✅ (untested, Unix PTY) | ❌ out of scope |
+| SocketCAN link | ✅ | ❌ | ❌ |
+
+The ELM327 driver is limited to HS-CAN; MS-CAN-only modules (BCM, IPC, APIM,
+HVAC, DSM, PAM) require an STN-based adapter. Requesting MS-CAN on an ELM327
+fails with `MS-CAN switching requires an STN-based adapter`.
 
 ## Troubleshooting Common Adapter Issues
 
 ### Connection Problems
 ```bash
-# Test adapter connectivity
-faraday test-adapter --verbose
-
 # Check permissions (Linux)
 sudo usermod -a -G dialout $USER
 # (logout/login required)
 ```
 
-### Bus Communication Issues
-```bash
-# Verify both buses accessible
-faraday test-buses --adapter vlinker-usb
+### Unsupported STN Commands
+Optional STN commands that an adapter does not implement are answered with
+`?` and skipped during initialization (logged at debug level); only essential
+commands failing abort the connection.
 
-# Expected output:
-# HS-CAN (pins 6/14): OK - PCM responding
-# MS-CAN (pins 3/11): OK - BCM responding
+### MS-CAN Unavailable
 ```
+Unsupported operation: MS-CAN switching requires an STN-based adapter
+(vLinker FS, OBDLink); ELM327 adapters are limited to HS-CAN
+```
+Use an STN-based adapter for BCM/IPC/APIM/HVAC/DSM/PAM work.
 
-### Performance Optimization
-```bash
-# Reduce latency for USB adapters
-echo 1 | sudo tee /sys/bus/usb-serial/devices/ttyUSB0/latency_timer
-
-# Increase buffer sizes for high-throughput operations
-faraday --buffer-size 8192 live 0C,0D,05 --rate 10Hz
+### SocketCAN Interface Missing
+```
+Unsupported operation: CAN interface 'vcan0' does not exist; create it with
+`ip link add dev vcan0 type vcan` (requires root) or use an existing
+SocketCAN interface
 ```
 
 ## Future Adapter Support
 
 ### Planned Faraday Enhancements
-- **Native SocketCAN**: Direct Linux CAN interface support
 - **Wi-Fi adapters**: Network-based diagnostic interfaces
 - **CAN-FD ready**: Support for next-generation protocols
-- **Multi-adapter**: Simultaneous adapter support
-
-### Emerging Technologies
-- **Ethernet-based diagnostics**: DoIP (Diagnostics over IP)
-- **Wireless CAN**: Bluetooth Low Energy CAN adapters
-- **Cloud integration**: Remote diagnostic capabilities
+- **Bluetooth transport**: Requires a validated Bluetooth OBD-II adapter
 
 ## Related Documentation
 
