@@ -48,6 +48,11 @@ Stop being single-adapter software. Only `VLinkerFs` is implemented; the README 
 
 ## Evidence log
 
+> **Validation tracking:** on-vehicle validation status is maintained in
+> [`docs/guides/HARDWARE_VALIDATION_LOG.md`](../guides/HARDWARE_VALIDATION_LOG.md)
+> (the HIL memory file). Update it first, then mirror the outcome here.
+
+
 | Date | Commit | Evidence |
 |---|---|---|
 | 2026-12-10 | `59837bd4a6d3` | Detection: `classify_identity` classifies STI/ATI responses (STN/vLinker/OBDLink → STN; ELM327 → ELM327) and fails with an actionable "unrecognized adapter identity (STI: …, ATI: …); faraday supports STN-based adapters … and ELM327-compatible adapters" otherwise. Unit tests cover the classification matrix. |

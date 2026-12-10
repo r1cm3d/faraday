@@ -57,6 +57,11 @@ Replace placeholder data with validated data. The catalogs' bit positions are un
 
 ## Evidence log
 
+> **Validation tracking:** on-vehicle validation status is maintained in
+> [`docs/guides/HARDWARE_VALIDATION_LOG.md`](../guides/HARDWARE_VALIDATION_LOG.md)
+> (the HIL memory file). Update it first, then mirror the outcome here.
+
+
 | Date | Commit | Evidence |
 |---|---|---|
 | 2026-12-10 | `54be58d4426d` | DTC catalog: `protocol/dtc_catalog.rs` holds ~200 SAE J2012 descriptions across P/C/B/U; `Dtc::from_bytes` resolves catalog descriptions with a generic fallback; `read-dtc` integration test asserts "P0300 - Random/Multiple Cylinder Misfire Detected" end to end. |

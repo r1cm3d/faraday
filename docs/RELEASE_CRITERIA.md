@@ -43,6 +43,14 @@ of the following hold:
 | R6 | Emulator is Unix-only (PTY) | LOW | Documented platform matrix in `docs/Adapters.md`; Windows out of scope |
 | R7 | Mode 08 (control operation) implemented in the core without CLI exposure | LOW | Deliberate: actuating vehicle hardware stays out of the CLI until a safe use case is validated |
 
+## Validation Tracking
+
+Every hardware criterion above maps to a runbook in
+[`docs/guides/HARDWARE_VALIDATION_LOG.md`](guides/HARDWARE_VALIDATION_LOG.md)
+(the HIL memory file), which holds the live pass/fail status per validation.
+Update the log during each garage session; this document is re-evaluated
+against it before any release decision.
+
 ## Release Mechanics
 
 - Version: `0.1.0` (workspace), bumped to `1.0.0` when criteria 5–9 pass.

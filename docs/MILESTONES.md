@@ -29,6 +29,14 @@ Milestones are orthogonal to the historical Phase 1–6 numbering: they are defi
 
 Critical path: **M1 → M2 → M3 → M4**. Hardware access for M4 and M8 is the longest lead item and should be scheduled before M3 finishes.
 
+## Hardware validation tracking
+
+All on-vehicle validation work is tracked in
+[`docs/guides/HARDWARE_VALIDATION_LOG.md`](guides/HARDWARE_VALIDATION_LOG.md) —
+the HIL memory file. It contains the per-milestone runbooks (steps, commands,
+expected results) and the status board that must be updated after every garage
+session before any milestone evidence is touched.
+
 ## Status detail
 
 Checklist-based progress per milestone (ticked scope + exit-criteria items over the total in each milestone file, see each file's checklist for the item-level state). Updated at every milestone exit.

@@ -50,6 +50,11 @@ Make the honest claim shippable. This is a proof milestone: re-score the project
 
 ## Evidence log
 
+> **Validation tracking:** on-vehicle validation status is maintained in
+> [`docs/guides/HARDWARE_VALIDATION_LOG.md`](../guides/HARDWARE_VALIDATION_LOG.md)
+> (the HIL memory file). Update it first, then mirror the outcome here.
+
+
 | Date | Commit | Evidence |
 |---|---|---|
 | 2026-12-10 | (this commit) | Doc reconciliation sweep: README status table, phases, and governance links refreshed; `SPEC.md` phase claims updated (Phases 1/2/5 marked Complete, mode lists and adapter model current); `HS-CAN.md`, `MS-CAN.md`, `UDS.md`, and `Adapters.md` command examples rewritten for the real CLI (removed `--bus`, `test-bus`, `test-adapter`, `ping`, `scan-modules`, `wake-modules`, `security-status`, `check-preconditions`, `audit-log`, `write-did`, `--secure`, `--duration`, `--status-mask`, `--detailed`, `--manual-switching`, `--adapter bluetooth`); `AsBuilt.md`/`DIDs.md` reconciled in M5; `GAP_ANALYSIS.md` rewritten to contain only open gaps with resolved items moved to milestone evidence logs. |

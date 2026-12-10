@@ -66,6 +66,11 @@ Make configuration writes defensible. This is the release gate for any write fea
 
 ## Evidence log
 
+> **Validation tracking:** on-vehicle validation status is maintained in
+> [`docs/guides/HARDWARE_VALIDATION_LOG.md`](../guides/HARDWARE_VALIDATION_LOG.md)
+> (the HIL memory file). Update it first, then mirror the outcome here.
+
+
 | Date | Commit | Evidence |
 |---|---|---|
 | 2026-12-10 | `d2afcf728b2f` | `CommandExecutor::check_write_preconditions` reads engine RPM and control-module voltage from the PCM via J1979 and stored DTCs from the target module; engine >100 rpm, voltage < 12.4 V, or any U-code DTC produces `Error::PreconditionsNotMet` with per-check reasons; unreadable readings fail closed. Unit tests cover the pass/fail matrix. |
