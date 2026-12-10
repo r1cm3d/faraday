@@ -4,6 +4,8 @@ use clap::{Parser, Subcommand, ValueEnum};
 use faraday_core::Module;
 use std::path::PathBuf;
 
+use crate::output::OutputFormat;
+
 /// Top-level CLI arguments parsed by clap.
 #[derive(Parser)]
 #[command(
@@ -97,6 +99,21 @@ pub enum Commands {
 
         #[arg(help = "Data identifier in hex format (e.g., F190)")]
         did: String,
+
+        #[arg(long, value_enum, default_value = "text", help = "Output format")]
+        output: OutputFormat,
+    },
+
+    #[command(
+        name = "ecu-info",
+        about = "Read ECU identification (software/hardware numbers, supplier, serial)"
+    )]
+    EcuInfo {
+        #[arg(long, value_enum, help = "Target module")]
+        module: ModuleArg,
+
+        #[arg(long, value_enum, default_value = "text", help = "Output format")]
+        output: OutputFormat,
     },
 
     #[command(name = "session", about = "Control diagnostic session")]
@@ -127,10 +144,40 @@ pub enum Commands {
 /// Sub-commands for the `asbuilt` top-level command.
 #[derive(Subcommand, Clone)]
 pub enum AsBuiltAction {
-    #[command(name = "dump", about = "Dump all as-built blocks for a module as YAML")]
+    #[command(name = "dump", about = "Dump all as-built blocks for a module")]
     Dump {
         #[arg(long, value_enum, help = "Target module (bcm, ipc, pcm)")]
         module: ModuleArg,
+
+        #[arg(long, value_enum, default_value = "text", help = "Output format")]
+        output: OutputFormat,
+    },
+
+    #[command(
+        name = "list",
+        about = "List all catalogued features of a module with their current values"
+    )]
+    List {
+        #[arg(long, value_enum, help = "Target module (bcm, ipc, pcm)")]
+        module: ModuleArg,
+
+        #[arg(long, value_enum, default_value = "text", help = "Output format")]
+        output: OutputFormat,
+    },
+
+    #[command(
+        name = "diff",
+        about = "Compare a module's current blocks against a snapshot file"
+    )]
+    Diff {
+        #[arg(long, value_enum, help = "Target module (bcm, ipc, pcm)")]
+        module: ModuleArg,
+
+        #[arg(long, value_name = "FILE", help = "Snapshot JSON to compare against")]
+        snapshot: PathBuf,
+
+        #[arg(long, value_enum, default_value = "text", help = "Output format")]
+        output: OutputFormat,
     },
 
     #[command(name = "show", about = "Show a specific feature value from a module")]
@@ -140,6 +187,9 @@ pub enum AsBuiltAction {
 
         #[arg(long, help = "Feature name (e.g. drl_enabled)")]
         feature: String,
+
+        #[arg(long, value_enum, default_value = "text", help = "Output format")]
+        output: OutputFormat,
     },
 
     #[command(name = "write", about = "Write a feature value to a module")]
@@ -245,6 +295,8 @@ pub enum ModuleArg {
     Pam,
     /// Driver Seat Module.
     Dsm,
+    /// Heating, Ventilation and Air Conditioning module.
+    Hvac,
 }
 
 impl From<ModuleArg> for Module {
@@ -260,6 +312,7 @@ impl From<ModuleArg> for Module {
             ModuleArg::Apim => Module::Apim,
             ModuleArg::Pam => Module::Pam,
             ModuleArg::Dsm => Module::Dsm,
+            ModuleArg::Hvac => Module::Hvac,
         }
     }
 }

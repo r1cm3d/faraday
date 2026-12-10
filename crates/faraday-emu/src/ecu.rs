@@ -79,6 +79,8 @@ pub struct SimulatedEcu {
     written_blocks: HashMap<(u32, u16), Vec<u8>>,
     mangle_armed: bool,
     mangle_consumed: bool,
+    writes_served: usize,
+    write_refusal_served: bool,
     fault: FaultMode,
     config: SimConfig,
     state: SimState,
@@ -114,6 +116,8 @@ impl SimulatedEcu {
             written_blocks: HashMap::new(),
             mangle_armed: false,
             mangle_consumed: false,
+            writes_served: 0,
+            write_refusal_served: false,
             fault,
             config,
             state: SimState::new(),
@@ -367,6 +371,13 @@ impl SimulatedEcu {
         if !self.unlocked.contains(&(request_id, ASBUILT_ACCESS_LEVEL)) {
             return Some(Self::negative_response(0x2E, NRC_SECURITY_ACCESS_DENIED));
         }
+        if let Some(limit) = self.config.fail_write_after {
+            if self.writes_served >= limit && !self.write_refusal_served {
+                self.write_refusal_served = true;
+                return Some(Self::negative_response(0x2E, NRC_CONDITIONS_NOT_CORRECT));
+            }
+        }
+        self.writes_served += 1;
         let did = ((payload[1] as u16) << 8) | payload[2] as u16;
         self.written_blocks
             .insert((request_id, did), payload[3..].to_vec());

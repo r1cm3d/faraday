@@ -72,6 +72,13 @@ struct Args {
         help = "Corrupt the first read-back after each write to exercise rollback"
     )]
     mangle_write_readback: bool,
+
+    #[arg(
+        long,
+        value_name = "N",
+        help = "Refuse one write after the first N successful ones (tests profile rollback)"
+    )]
+    fail_write_after: Option<usize>,
 }
 
 #[tokio::main]
@@ -101,6 +108,7 @@ async fn main() -> Result<()> {
     if args.mangle_write_readback {
         config.mangle_write_readback = true;
     }
+    config.fail_write_after = args.fail_write_after;
     config.validate()?;
 
     let pair = PtyPair::open(args.link.as_deref()).context("Failed to open PTY")?;

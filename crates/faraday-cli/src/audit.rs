@@ -8,19 +8,24 @@ use std::{
     path::PathBuf,
 };
 
+/// Version of the JSONL audit record schema written by this build.
+pub const AUDIT_SCHEMA_VERSION: u32 = 2;
+
 /// Which write operation triggered the audit record.
 #[derive(Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum AuditOperation {
-    /// A direct feature write (`asbuilt write`).
+    /// A direct feature write (`asbuilt write` or `profile apply`).
     Write,
-    /// A full module restore from snapshot (`asbuilt restore`).
+    /// A full module restore from snapshot (`asbuilt restore` or profile rollback).
     Restore,
 }
 
 /// One structured audit record serialized to JSONL.
 #[derive(Serialize)]
 pub struct AuditEntry {
+    /// Schema version of this record; see [`AUDIT_SCHEMA_VERSION`].
+    pub schema: u32,
     /// ISO-8601 timestamp of the operation.
     pub timestamp: String,
     /// The type of write operation performed.

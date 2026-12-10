@@ -1,6 +1,9 @@
 //! Live OBD-II data streaming command.
 
-use crate::{cli::ModuleArg, output::OutputFormatter};
+use crate::{
+    cli::ModuleArg,
+    output::{OutputFormat, OutputFormatter},
+};
 use anyhow::Result;
 use faraday_core::{protocol::j1979::Pid, Module};
 use std::time::Duration;
@@ -12,7 +15,7 @@ pub async fn execute(
     interval_ms: u64,
 ) -> Result<()> {
     let mut executor = super::create_executor(adapter_path).await?;
-    let mut formatter = OutputFormatter::new(false);
+    let mut formatter = OutputFormatter::new(OutputFormat::Text);
     let module: Module = module.into();
 
     let pids: Result<Vec<Pid>, _> = pid_strings

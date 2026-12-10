@@ -1,6 +1,9 @@
 //! DTC read command.
 
-use crate::{cli::ModuleArg, output::OutputFormatter};
+use crate::{
+    cli::ModuleArg,
+    output::{OutputFormat, OutputFormatter},
+};
 use anyhow::Result;
 use faraday_core::{DtcKind, Module};
 
@@ -12,7 +15,7 @@ pub async fn execute(
     permanent: bool,
 ) -> Result<()> {
     let mut executor = super::create_executor(adapter_path).await?;
-    let mut formatter = OutputFormatter::new(false);
+    let mut formatter = OutputFormatter::new(OutputFormat::Text);
     let module: Module = module.into();
 
     let read_all = !stored && !pending && !permanent;

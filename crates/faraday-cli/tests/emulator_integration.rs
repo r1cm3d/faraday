@@ -715,3 +715,258 @@ fn restore_rejects_wrong_block_length() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn ecu_info_reports_identification() {
+    let emu = Emulator::spawn("none");
+
+    let out = emu.run(&["ecu-info", "--module", "pcm"]);
+    assert_success(&out, "ecu-info");
+    let body = text(&out);
+    assert!(
+        body.contains("HU5T-14G370-AAB"),
+        "software part number missing:\n{body}"
+    );
+    assert!(body.contains("FORD"), "supplier missing:\n{body}");
+
+    let json = emu.run(&["ecu-info", "--module", "pcm", "--output", "json"]);
+    assert_success(&json, "ecu-info --output json");
+    let parsed: serde_json::Value = serde_json::from_str(&text(&json)).expect("valid JSON");
+    assert_eq!(parsed["module"], "Pcm");
+    assert_eq!(parsed["supplier_id"], "FORD");
+    assert_eq!(parsed["software_number"], "HU5T-14G370-AAB");
+}
+
+#[test]
+fn read_did_supports_json_and_raw_formats() {
+    let emu = Emulator::spawn("none");
+
+    let raw = emu.run(&["read-did", "--module", "hvac", "F101", "--output", "raw"]);
+    assert_success(&raw, "read-did --output raw (hvac)");
+    assert_eq!(
+        text(&raw).trim(),
+        "01",
+        "HVAC DID F101 must read 01 via the new ModuleArg variant"
+    );
+
+    let json = emu.run(&["read-did", "--module", "hvac", "F101", "--output", "json"]);
+    assert_success(&json, "read-did --output json");
+    let parsed: serde_json::Value = serde_json::from_str(&text(&json)).expect("valid JSON");
+    assert_eq!(parsed["module"], "Hvac");
+    assert_eq!(parsed["did"], "F101");
+    assert_eq!(parsed["data"], "01");
+}
+
+#[test]
+fn asbuilt_dump_supports_json_and_raw_formats() {
+    let emu = Emulator::spawn("none");
+
+    let json = emu.run(&["asbuilt", "dump", "--module", "bcm", "--output", "json"]);
+    assert_success(&json, "asbuilt dump --output json");
+    let parsed: serde_json::Value = serde_json::from_str(&text(&json)).expect("valid JSON");
+    let blocks = parsed["blocks"].as_array().expect("blocks array");
+    assert!(
+        blocks.iter().any(|b| b["did"] == "0x0701"),
+        "BCM 0701 missing from JSON dump"
+    );
+
+    let raw = emu.run(&["asbuilt", "dump", "--module", "bcm", "--output", "raw"]);
+    assert_success(&raw, "asbuilt dump --output raw");
+    let body = text(&raw);
+    assert!(
+        body.contains("0701:0000000403000000"),
+        "raw dump line missing:\n{body}"
+    );
+}
+
+#[test]
+fn asbuilt_list_shows_feature_values() {
+    let emu = Emulator::spawn("none");
+
+    let out = emu.run(&["asbuilt", "list", "--module", "bcm"]);
+    assert_success(&out, "asbuilt list");
+    let body = text(&out);
+    assert!(
+        body.contains("drl_enabled") && body.contains("Enabled"),
+        "feature list missing drl_enabled:\n{body}"
+    );
+    assert!(
+        body.contains("unlock_beeps") && body.contains("Single Beep"),
+        "feature list missing unlock_beeps:\n{body}"
+    );
+
+    let raw = emu.run(&["asbuilt", "list", "--module", "bcm", "--output", "raw"]);
+    assert_success(&raw, "asbuilt list --output raw");
+    let body = text(&raw);
+    assert!(
+        body.contains("drl_enabled=00000001"),
+        "raw feature list line missing:\n{body}"
+    );
+}
+
+#[test]
+fn asbuilt_diff_compares_vehicle_against_snapshot() {
+    let emu = Emulator::spawn_with(&["--fault", "none", "--engine-off"]);
+    let snapshot = emu.dir.join("bcm-snapshot.json");
+
+    let snap = emu.run(&[
+        "asbuilt",
+        "snapshot",
+        "--module",
+        "bcm",
+        "--output",
+        snapshot.to_str().unwrap(),
+    ]);
+    assert_success(&snap, "asbuilt snapshot");
+
+    let write = emu.run(&[
+        "asbuilt",
+        "write",
+        "--module",
+        "bcm",
+        "--feature",
+        "drl_enabled",
+        "--value",
+        "false",
+        "--commit",
+        "--yes",
+    ]);
+    assert_success(&write, "asbuilt write");
+
+    let diff = emu.run(&[
+        "asbuilt",
+        "diff",
+        "--module",
+        "bcm",
+        "--snapshot",
+        snapshot.to_str().unwrap(),
+    ]);
+    assert_success(&diff, "asbuilt diff");
+    let body = text(&diff);
+    assert!(
+        body.contains("drl_enabled: DRL Enabled -> DRL Disabled"),
+        "diff did not report the feature change:\n{body}"
+    );
+
+    let json = emu.run(&[
+        "asbuilt",
+        "diff",
+        "--module",
+        "bcm",
+        "--snapshot",
+        snapshot.to_str().unwrap(),
+        "--output",
+        "json",
+    ]);
+    assert_success(&json, "asbuilt diff --output json");
+    let parsed: serde_json::Value = serde_json::from_str(&text(&json)).expect("valid JSON");
+    let changed = parsed["blocks"]
+        .as_array()
+        .expect("blocks array")
+        .iter()
+        .find(|b| b["did"] == 1793)
+        .expect("0701 block");
+    assert_eq!(changed["changed"], true);
+    assert_eq!(changed["vehicle_hex"], "0000000003000000");
+}
+
+#[test]
+fn profile_apply_refuses_vin_mismatch() {
+    let emu = Emulator::spawn_with(&["--fault", "none", "--engine-off"]);
+    let profile = emu.dir.join("profile.yaml");
+    fs::write(
+        &profile,
+        "vehicle:\n  vin: \"1M8GDM9AXKP042788\"\nmodules:\n  bcm:\n    drl_enabled: false\n",
+    )
+    .expect("write profile");
+
+    let out = emu.run(&[
+        "profile",
+        "apply",
+        profile.to_str().unwrap(),
+        "--commit",
+        "--yes",
+    ]);
+    assert!(
+        !out.status.success(),
+        "profile with mismatched VIN reported success:\n{}",
+        text(&out)
+    );
+    let body = text(&out);
+    assert!(
+        body.contains("does not match vehicle VIN"),
+        "refusal did not explain the VIN mismatch:\n{body}"
+    );
+
+    let dump = emu.run(&["asbuilt", "dump", "--module", "bcm"]);
+    assert!(
+        text(&dump).contains("0000000403000000"),
+        "refused profile must not change state"
+    );
+}
+
+#[test]
+fn profile_apply_accepts_matching_vin() {
+    let emu = Emulator::spawn_with(&["--fault", "none", "--engine-off"]);
+    let profile = emu.dir.join("profile.yaml");
+    fs::write(
+        &profile,
+        "vehicle:\n  vin: \"1FA6P8TH5H5123456\"\nmodules:\n  bcm:\n    drl_enabled: false\n",
+    )
+    .expect("write profile");
+
+    let out = emu.run(&[
+        "profile",
+        "apply",
+        profile.to_str().unwrap(),
+        "--commit",
+        "--yes",
+    ]);
+    assert_success(&out, "profile apply with matching VIN");
+    assert!(
+        text(&out).contains("VIN guard: vehicle VIN matches profile"),
+        "VIN guard did not report the match:\n{}",
+        text(&out)
+    );
+}
+
+#[test]
+fn profile_apply_is_atomic_under_write_failure() {
+    let emu = Emulator::spawn_with(&["--fault", "none", "--engine-off", "--fail-write-after", "1"]);
+    let profile = emu.dir.join("profile.yaml");
+    fs::write(
+        &profile,
+        "modules:\n  bcm:\n    drl_enabled: false\n    unlock_beeps: 2\n",
+    )
+    .expect("write profile");
+
+    let out = emu.run(&[
+        "profile",
+        "apply",
+        profile.to_str().unwrap(),
+        "--commit",
+        "--yes",
+    ]);
+    assert!(
+        !out.status.success(),
+        "profile apply with a failing write reported success:\n{}",
+        text(&out)
+    );
+    let body = text(&out);
+    assert!(
+        body.contains("rolled back"),
+        "failure did not report the rollback:\n{body}"
+    );
+
+    let dump = emu.run(&["asbuilt", "dump", "--module", "bcm"]);
+    assert_success(&dump, "asbuilt dump after rollback");
+    let body = text(&dump);
+    assert!(
+        body.contains("0000000403000000"),
+        "first feature was not rolled back:\n{body}"
+    );
+    assert!(
+        body.contains("0008010000020000"),
+        "second block changed state after failed apply:\n{body}"
+    );
+}

@@ -9,10 +9,10 @@ use faraday_core::Module;
 use std::path::PathBuf;
 
 use crate::{
-    audit::{AuditEntry, AuditLogger, AuditOperation},
+    audit::{AuditEntry, AuditLogger, AuditOperation, AUDIT_SCHEMA_VERSION},
     cli::ModuleArg,
     commands::create_executor,
-    output::OutputFormatter,
+    output::{OutputFormat, OutputFormatter},
 };
 
 pub async fn write(
@@ -30,7 +30,7 @@ pub async fn write(
         .ok_or_else(|| anyhow!("unknown feature: {}", feature_name))?;
 
     let mut executor = create_executor(adapter_path).await?;
-    let mut fmt = OutputFormatter::new(false);
+    let mut fmt = OutputFormatter::new(OutputFormat::Text);
 
     if commit {
         executor.ensure_write_preconditions(module).await?;
@@ -39,12 +39,7 @@ pub async fn write(
     let current_data = executor.read_asbuilt_block(module, block.did).await?;
     block.data = current_data.clone();
 
-    let raw_value = parse_value(&feature, &value_str)?;
-    let mut new_data = current_data.clone();
-    AsBuiltEncoder::encode_feature(&mut new_data, &feature, raw_value)
-        .map_err(|e| anyhow!("encode error: {}", e))?;
-    AsBuiltEncoder::apply_checksum(&mut new_data, block.checksum)
-        .map_err(|e| anyhow!("checksum error: {}", e))?;
+    let new_data = encode_new_data(&feature, &current_data, block.checksum, &value_str)?;
 
     fmt.print_header(&format!("Write {} on module {:?}", feature_name, module))?;
     println!("  Before : {}", hex::encode_upper(&current_data));
@@ -71,7 +66,11 @@ pub async fn write(
         return Ok(());
     }
 
-    save_full_module_snapshot(&mut executor, module_arg, module).await?;
+    let (_, snapshot_path) = capture_module_snapshot(&mut executor, module_arg).await?;
+    fmt.print_info(&format!(
+        "Full-module snapshot saved: {}",
+        snapshot_path.display()
+    ))?;
 
     let result = executor
         .write_asbuilt_block(module, block.did, &new_data)
@@ -127,7 +126,7 @@ pub async fn snapshot(
     let path = output.unwrap_or_else(|| snapshot_output(module_arg, &timestamp));
     snap::save_snapshot(&path, &snapshot).map_err(|e| anyhow!("failed to save snapshot: {}", e))?;
 
-    let mut fmt = OutputFormatter::new(false);
+    let mut fmt = OutputFormatter::new(OutputFormat::Text);
     fmt.print_success(&format!("Snapshot saved: {}", path.display()))?;
     Ok(())
 }
@@ -155,12 +154,12 @@ async fn capture_full_snapshot(
     })
 }
 
-/// Reads and persists every catalogued block of `module_arg` before a write.
-async fn save_full_module_snapshot(
+/// Reads and persists every catalogued block of `module_arg`, returning the snapshot and its path.
+pub(crate) async fn capture_module_snapshot(
     executor: &mut super::AppExecutor,
     module_arg: ModuleArg,
-    module: Module,
-) -> Result<()> {
+) -> Result<(AsBuiltSnapshot, PathBuf)> {
+    let module: Module = module_arg.into();
     let blocks = known_blocks(&module_arg);
     if blocks.is_empty() {
         bail!("no as-built blocks defined for module {:?}", module);
@@ -169,14 +168,23 @@ async fn save_full_module_snapshot(
     let snapshot = capture_full_snapshot(executor, &blocks).await?;
     let path = snapshot_output(module_arg, &snapshot.timestamp);
     snap::save_snapshot(&path, &snapshot).map_err(|e| anyhow!("failed to save snapshot: {}", e))?;
+    Ok((snapshot, path))
+}
 
-    let mut fmt = OutputFormatter::new(false);
-    fmt.print_info(&format!(
-        "Full-module snapshot saved: {} ({} blocks)",
-        path.display(),
-        snapshot.blocks.len()
-    ))?;
-    Ok(())
+/// Writes every block of `snapshot` back to `module` using the verified write path.
+pub(crate) async fn restore_module_snapshot(
+    executor: &mut super::AppExecutor,
+    module: Module,
+    snapshot: &AsBuiltSnapshot,
+) -> Result<usize> {
+    let mut restored = 0usize;
+    for block in &snapshot.blocks {
+        executor
+            .write_asbuilt_block(module, block.did, &block.data)
+            .await?;
+        restored += 1;
+    }
+    Ok(restored)
 }
 
 pub async fn restore(
@@ -190,7 +198,7 @@ pub async fn restore(
 
     validate_snapshot_blocks(&loaded)?;
 
-    let mut fmt = OutputFormatter::new(false);
+    let mut fmt = OutputFormatter::new(OutputFormat::Text);
     fmt.print_header(&format!(
         "Restoring snapshot from {}",
         snapshot_path.display()
@@ -363,7 +371,23 @@ pub(crate) fn parse_value(feature: &Feature, raw: &str) -> Result<u32> {
     }
 }
 
-fn append_audit(
+/// Parses a raw string value and encodes it into `current_data`, returning the new block bytes.
+pub(crate) fn encode_new_data(
+    feature: &Feature,
+    current_data: &[u8],
+    checksum: faraday_asbuilt::Checksum,
+    value_str: &str,
+) -> Result<Vec<u8>> {
+    let raw_value = parse_value(feature, value_str)?;
+    let mut new_data = current_data.to_vec();
+    AsBuiltEncoder::encode_feature(&mut new_data, feature, raw_value)
+        .map_err(|e| anyhow!("encode error: {}", e))?;
+    AsBuiltEncoder::apply_checksum(&mut new_data, checksum)
+        .map_err(|e| anyhow!("checksum error: {}", e))?;
+    Ok(new_data)
+}
+
+pub(crate) fn append_audit(
     operation: AuditOperation,
     module: Module,
     did: u16,
@@ -374,6 +398,7 @@ fn append_audit(
 ) -> Result<()> {
     let logger = AuditLogger::new()?;
     logger.log(&AuditEntry {
+        schema: AUDIT_SCHEMA_VERSION,
         timestamp: current_timestamp(),
         operation,
         module: format!("{:?}", module),
@@ -419,6 +444,7 @@ fn module_name(module_arg: ModuleArg) -> &'static str {
         ModuleArg::Apim => "apim",
         ModuleArg::Pam => "pam",
         ModuleArg::Dsm => "dsm",
+        ModuleArg::Hvac => "hvac",
     }
 }
 

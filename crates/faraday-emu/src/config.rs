@@ -29,6 +29,9 @@ pub struct SimConfig {
     pub stored_dtcs: Vec<String>,
     /// Flip one byte of the first read after a write to exercise rollback paths.
     pub mangle_write_readback: bool,
+    /// Refuse one write attempt after the first N successful ones, then accept writes
+    /// again (models a transient conditionsNotCorrect refusal; recovery stays possible).
+    pub fail_write_after: Option<usize>,
 }
 
 impl Default for SimConfig {
@@ -39,6 +42,7 @@ impl Default for SimConfig {
             voltage: DEFAULT_VOLTAGE,
             stored_dtcs: Vec::new(),
             mangle_write_readback: false,
+            fail_write_after: None,
         }
     }
 }

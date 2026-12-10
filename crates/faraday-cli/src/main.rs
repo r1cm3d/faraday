@@ -67,8 +67,13 @@ async fn run_command(args: Args) -> Result<()> {
             interval,
         } => commands::live::execute(args.adapter, module, pids, interval).await,
         Commands::Vin { method } => commands::vin::execute(args.adapter, method).await,
-        Commands::ReadDid { module, did } => {
-            commands::read_did::execute(args.adapter, module, did).await
+        Commands::ReadDid {
+            module,
+            did,
+            output,
+        } => commands::read_did::execute(args.adapter, module, did, output).await,
+        Commands::EcuInfo { module, output } => {
+            commands::ecu_info::execute(args.adapter, module, output).await
         }
         Commands::Session { module, session } => {
             commands::session::execute(args.adapter, module, session).await
@@ -79,15 +84,36 @@ async fn run_command(args: Args) -> Result<()> {
 }
 
 fn command_label(cmd: &Commands) -> String {
+    fn module_name(module: &cli::ModuleArg) -> &'static str {
+        match module {
+            cli::ModuleArg::Pcm => "pcm",
+            cli::ModuleArg::Tcm => "tcm",
+            cli::ModuleArg::Abs => "abs",
+            cli::ModuleArg::Rcm => "rcm",
+            cli::ModuleArg::Pscm => "pscm",
+            cli::ModuleArg::Bcm => "bcm",
+            cli::ModuleArg::Ipc => "ipc",
+            cli::ModuleArg::Apim => "apim",
+            cli::ModuleArg::Pam => "pam",
+            cli::ModuleArg::Dsm => "dsm",
+            cli::ModuleArg::Hvac => "hvac",
+        }
+    }
+
     match cmd {
         Commands::ReadDtc { .. } => "read-dtc".to_string(),
         Commands::ClearDtc { .. } => "clear-dtc".to_string(),
         Commands::Live { .. } => "live".to_string(),
         Commands::Vin { .. } => "vin".to_string(),
         Commands::ReadDid { did, .. } => format!("read-did {}", did),
+        Commands::EcuInfo { module, .. } => format!("ecu-info {}", module_name(module)),
         Commands::Session { .. } => "session".to_string(),
         Commands::Asbuilt { action } => match action {
             AsBuiltAction::Dump { .. } => "asbuilt dump".to_string(),
+            AsBuiltAction::List { .. } => "asbuilt list".to_string(),
+            AsBuiltAction::Diff { snapshot, .. } => {
+                format!("asbuilt diff {}", snapshot.display())
+            }
             AsBuiltAction::Show { feature, .. } => format!("asbuilt show {}", feature),
             AsBuiltAction::Write { feature, .. } => format!("asbuilt write {}", feature),
             AsBuiltAction::Snapshot { .. } => "asbuilt snapshot".to_string(),
