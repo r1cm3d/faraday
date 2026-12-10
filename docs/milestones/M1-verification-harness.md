@@ -59,7 +59,8 @@ Make it possible to prove behavior without a vehicle, including writes. Today th
 | 2026-12-09 | — | UDS `0x27`/`0x2E` and session state: six new tests covering unlock, wrong key, missing session, missing security, and session reset. Manual E2E against `faraday-emu`: `asbuilt write` and `asbuilt restore` both exit 0 and the dump reflects the change. 26/26 `faraday-emu` tests, 61/61 workspace tests, clippy clean. |
 | 2026-12-09 | — | PTY fault injection (`--fault none\|timeout\|negative\|pending\|bus-error`) and `crates/faraday-cli/tests/emulator_integration.rs`: 15 end-to-end tests spawning the emulator and driving the real `faraday` binary across all 12 top-level commands, including a write→dump→restore round trip and four injected-fault error tests. 30/30 `faraday-emu` tests, 80/80 workspace tests, clippy clean. |
 | 2026-12-09 | — | Scenario configuration: `SimConfig` plus `--scenario`, `--vin`, `--rpm`, `--voltage`; deterministic protocol fixtures under `tests/fixtures/` replayed by `replay_fixtures`; `.github/workflows/ci.yml` running fmt, clippy, tests, and docs. 37/37 `faraday-emu` tests, 89/89 workspace tests, clippy and docs clean. |
-| 2026-12-09 | — | All CI steps reproduced from `cargo clean` on Linux: `cargo fmt --all -- --check`, `cargo clippy --all-features --all-targets -- -D warnings`, `cargo test --all-features` (89/89), `cargo doc --no-deps`. Exit criteria met; remote workflow run confirms on first push. |
+| 2026-12-09 | — | All CI steps reproduced from `cargo clean` on Linux: `cargo fmt --all -- --check`, `cargo clippy --all-features --all-targets -- -D warnings`, `cargo test --all-features` (89/89), `cargo doc --no-deps`. |
+| 2026-12-10 | `4ff1a0a` | GitHub Actions run [48437991266](https://github.com/r1cm3d/faraday/actions/runs/48437991266) green on `main`: format, clippy, 89/89 tests, docs. |
 
 ## Changelog
 
