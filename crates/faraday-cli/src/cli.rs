@@ -153,8 +153,11 @@ pub enum AsBuiltAction {
         #[arg(long, help = "New value (e.g. true, false, 0, 1, mph)")]
         value: String,
 
-        #[arg(long, help = "Preview changes without writing to the vehicle")]
-        dry_run: bool,
+        #[arg(
+            long,
+            help = "Perform the write (default is a dry run that only previews the change)"
+        )]
+        commit: bool,
 
         #[arg(long, short = 'y', help = "Skip confirmation prompt")]
         yes: bool,
@@ -180,6 +183,12 @@ pub enum AsBuiltAction {
         #[arg(help = "Path to snapshot JSON file")]
         snapshot: PathBuf,
 
+        #[arg(
+            long,
+            help = "Perform the restore (default is a dry run that only previews the change)"
+        )]
+        commit: bool,
+
         #[arg(long, short = 'y', help = "Skip confirmation prompt")]
         yes: bool,
     },
@@ -193,8 +202,11 @@ pub enum ProfileAction {
         #[arg(help = "Path to YAML profile file")]
         file: PathBuf,
 
-        #[arg(long, help = "Preview changes without writing to the vehicle")]
-        dry_run: bool,
+        #[arg(
+            long,
+            help = "Perform the writes (default is a dry run that only previews the change)"
+        )]
+        commit: bool,
 
         #[arg(long, short = 'y', help = "Skip confirmation prompt")]
         yes: bool,

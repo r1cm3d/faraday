@@ -18,12 +18,18 @@ pub mod diagnostics;
 pub mod live_data;
 pub mod vehicle_info;
 pub mod write_asbuilt;
+pub mod write_safety;
 
 /// Top-level executor that exposes all faraday commands over a given transport.
 pub struct CommandExecutor<T: IsoTpTransport> {
     transport: T,
     sessions: crate::protocol::uds::SessionManager,
+    min_write_interval: std::time::Duration,
+    last_write: Option<std::time::Instant>,
 }
+
+/// Minimum spacing enforced between consecutive write requests to the same vehicle.
+pub const DEFAULT_MIN_WRITE_INTERVAL: std::time::Duration = std::time::Duration::from_millis(250);
 
 impl<T: IsoTpTransport> CommandExecutor<T> {
     /// Wraps an existing transport in a new `CommandExecutor`.
@@ -31,12 +37,30 @@ impl<T: IsoTpTransport> CommandExecutor<T> {
         Self {
             transport,
             sessions: crate::protocol::uds::SessionManager::new(),
+            min_write_interval: DEFAULT_MIN_WRITE_INTERVAL,
+            last_write: None,
         }
     }
 
     /// Returns a mutable reference to the underlying transport.
     pub fn transport(&mut self) -> &mut T {
         &mut self.transport
+    }
+
+    /// Overrides the minimum interval between consecutive write requests.
+    pub fn set_min_write_interval(&mut self, interval: std::time::Duration) {
+        self.min_write_interval = interval;
+    }
+
+    /// Sleeps until the configured write interval has elapsed since the last write.
+    pub(crate) async fn enforce_write_rate_limit(&mut self) {
+        if let Some(last) = self.last_write {
+            let elapsed = last.elapsed();
+            if elapsed < self.min_write_interval {
+                tokio::time::sleep(self.min_write_interval - elapsed).await;
+            }
+        }
+        self.last_write = Some(std::time::Instant::now());
     }
 
     /// Returns the session manager so callers can tune its timings.

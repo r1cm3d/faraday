@@ -11,9 +11,7 @@ use crate::{
 
 pub async fn execute(adapter_path: String, action: ProfileAction) -> Result<()> {
     match action {
-        ProfileAction::Apply { file, dry_run, yes } => {
-            apply(adapter_path, file, dry_run, yes).await
-        }
+        ProfileAction::Apply { file, commit, yes } => apply(adapter_path, file, commit, yes).await,
         ProfileAction::Validate { file } => validate(file),
     }
 }
@@ -70,7 +68,7 @@ pub fn validate(path: PathBuf) -> Result<()> {
     }
 }
 
-pub async fn apply(adapter_path: String, path: PathBuf, dry_run: bool, yes: bool) -> Result<()> {
+pub async fn apply(adapter_path: String, path: PathBuf, commit: bool, yes: bool) -> Result<()> {
     let profile = Profile::load(&path)?;
 
     validate(path.clone())?;
@@ -89,8 +87,11 @@ pub async fn apply(adapter_path: String, path: PathBuf, dry_run: bool, yes: bool
         }
     }
     println!("  Features to write: {}", total);
+    if !commit {
+        println!("  Mode: dry run (pass --commit to write to the vehicle)");
+    }
 
-    if !yes && !dry_run && !confirm(&format!("Apply {} feature(s) to vehicle?", total))? {
+    if !yes && commit && !confirm(&format!("Apply {} feature(s) to vehicle?", total))? {
         println!("Aborted.");
         return Ok(());
     }
@@ -109,7 +110,7 @@ pub async fn apply(adapter_path: String, path: PathBuf, dry_run: bool, yes: bool
                 module_arg,
                 feature_name.clone(),
                 value_str.clone(),
-                dry_run,
+                commit,
                 true,
             )
             .await;

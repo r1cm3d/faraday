@@ -88,6 +88,12 @@ impl VLinkerFs {
 
         trace!("Received response: {}", last_line);
 
+        for bus_error in BUS_ERROR_RESPONSES {
+            if last_line.contains(bus_error) {
+                return Err(Error::bus(format!("Adapter reported: {}", last_line)));
+            }
+        }
+
         if last_line.contains("ERROR") {
             return Err(Error::link(format!("Command failed: {}", last_line)));
         }
@@ -196,14 +202,9 @@ impl super::LinkLayer for VLinkerFs {
 
 const MAX_RECEIVE_RETRIES: u32 = 50;
 
-const FATAL_RESPONSES: &[&str] = &[
-    "UNABLE TO CONNECT",
-    "CAN ERROR",
-    "BUS ERROR",
-    "FB ERROR",
-    "DATA ERROR",
-    "BUFFER FULL",
-];
+const BUS_ERROR_RESPONSES: &[&str] = &["BUS ERROR", "CAN ERROR", "FB ERROR"];
+
+const FATAL_RESPONSES: &[&str] = &["UNABLE TO CONNECT", "DATA ERROR", "BUFFER FULL"];
 
 impl VLinkerFs {
     fn parse_can_frame(&self, response: &str) -> Result<Option<CanFrame>> {
@@ -211,6 +212,12 @@ impl VLinkerFs {
 
         if trimmed.is_empty() || trimmed.contains("NO DATA") {
             return Ok(None);
+        }
+
+        for bus_error in BUS_ERROR_RESPONSES {
+            if trimmed.contains(bus_error) {
+                return Err(Error::bus(format!("Adapter reported: {}", trimmed)));
+            }
         }
 
         for fatal in FATAL_RESPONSES {

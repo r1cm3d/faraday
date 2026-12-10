@@ -20,7 +20,7 @@ pub async fn write(
     module_arg: ModuleArg,
     feature_name: String,
     value_str: String,
-    dry_run: bool,
+    commit: bool,
     yes: bool,
 ) -> Result<()> {
     let module: Module = module_arg.into();
@@ -30,6 +30,12 @@ pub async fn write(
         .ok_or_else(|| anyhow!("unknown feature: {}", feature_name))?;
 
     let mut executor = create_executor(adapter_path).await?;
+    let mut fmt = OutputFormatter::new(false);
+
+    if commit {
+        executor.ensure_write_preconditions(module).await?;
+    }
+
     let current_data = executor.read_asbuilt_block(module, block.did).await?;
     block.data = current_data.clone();
 
@@ -40,29 +46,13 @@ pub async fn write(
     AsBuiltEncoder::apply_checksum(&mut new_data, block.checksum)
         .map_err(|e| anyhow!("checksum error: {}", e))?;
 
-    let mut fmt = OutputFormatter::new(false);
     fmt.print_header(&format!("Write {} on module {:?}", feature_name, module))?;
     println!("  Before : {}", hex::encode_upper(&current_data));
     println!("  After  : {}", hex::encode_upper(&new_data));
     println!("  Feature: {} = {}", feature_name, value_str);
 
-    if !yes && !dry_run && !confirm("Write to vehicle?")? {
-        println!("Aborted.");
-        return Ok(());
-    }
-
-    let timestamp = current_timestamp();
-    let snapshot_path = snapshot_output(module_arg, &timestamp);
-    let snapshot = AsBuiltSnapshot {
-        timestamp: timestamp.clone(),
-        vehicle_vin: None,
-        blocks: vec![block.clone()],
-    };
-    snap::save_snapshot(&snapshot_path, &snapshot)
-        .map_err(|e| anyhow!("failed to save snapshot: {}", e))?;
-    fmt.print_info(&format!("Snapshot saved: {}", snapshot_path.display()))?;
-
-    if dry_run {
+    if !commit {
+        println!("  Mode   : dry run (pass --commit to write to the vehicle)");
         fmt.print_info("[DRY RUN] no changes written to vehicle")?;
         append_audit(
             AuditOperation::Write,
@@ -75,6 +65,13 @@ pub async fn write(
         )?;
         return Ok(());
     }
+
+    if !yes && !confirm("Write to vehicle?")? {
+        println!("Aborted.");
+        return Ok(());
+    }
+
+    save_full_module_snapshot(&mut executor, module_arg, module).await?;
 
     let result = executor
         .write_asbuilt_block(module, block.did, &new_data)
@@ -91,7 +88,7 @@ pub async fn write(
                 false,
                 "ok",
             )?;
-            fmt.print_success("Write complete")?;
+            fmt.print_success("Write complete (verified by read-back)")?;
         }
         Err(e) => {
             let msg = format!("error: {}", e);
@@ -124,33 +121,74 @@ pub async fn snapshot(
     }
 
     let mut executor = create_executor(adapter_path).await?;
-    let mut populated: Vec<AsBuiltBlock> = Vec::new();
+    let snapshot = capture_full_snapshot(&mut executor, &blocks).await?;
 
-    for mut block in blocks {
-        let raw = executor.read_asbuilt_block(module, block.did).await?;
-        block.data = raw;
-        populated.push(block);
-    }
-
-    let timestamp = current_timestamp();
+    let timestamp = snapshot.timestamp.clone();
     let path = output.unwrap_or_else(|| snapshot_output(module_arg, &timestamp));
-    let snap_data = AsBuiltSnapshot {
-        timestamp,
-        vehicle_vin: None,
-        blocks: populated,
-    };
-
-    snap::save_snapshot(&path, &snap_data)
-        .map_err(|e| anyhow!("failed to save snapshot: {}", e))?;
+    snap::save_snapshot(&path, &snapshot).map_err(|e| anyhow!("failed to save snapshot: {}", e))?;
 
     let mut fmt = OutputFormatter::new(false);
     fmt.print_success(&format!("Snapshot saved: {}", path.display()))?;
     Ok(())
 }
 
-pub async fn restore(adapter_path: String, snapshot_path: PathBuf, yes: bool) -> Result<()> {
+/// Reads every catalogued block of the module into a fresh [`AsBuiltSnapshot`].
+async fn capture_full_snapshot(
+    executor: &mut super::AppExecutor,
+    blocks: &[AsBuiltBlock],
+) -> Result<AsBuiltSnapshot> {
+    let timestamp = current_timestamp();
+    let mut populated: Vec<AsBuiltBlock> = Vec::new();
+
+    for mut block in blocks.iter().cloned() {
+        let module = module_from_can_id(&block.id.module)
+            .ok_or_else(|| anyhow!("unknown module CAN ID: {}", block.id.module))?;
+        let raw = executor.read_asbuilt_block(module, block.did).await?;
+        block.data = raw;
+        populated.push(block);
+    }
+
+    Ok(AsBuiltSnapshot {
+        timestamp,
+        vehicle_vin: None,
+        blocks: populated,
+    })
+}
+
+/// Reads and persists every catalogued block of `module_arg` before a write.
+async fn save_full_module_snapshot(
+    executor: &mut super::AppExecutor,
+    module_arg: ModuleArg,
+    module: Module,
+) -> Result<()> {
+    let blocks = known_blocks(&module_arg);
+    if blocks.is_empty() {
+        bail!("no as-built blocks defined for module {:?}", module);
+    }
+
+    let snapshot = capture_full_snapshot(executor, &blocks).await?;
+    let path = snapshot_output(module_arg, &snapshot.timestamp);
+    snap::save_snapshot(&path, &snapshot).map_err(|e| anyhow!("failed to save snapshot: {}", e))?;
+
+    let mut fmt = OutputFormatter::new(false);
+    fmt.print_info(&format!(
+        "Full-module snapshot saved: {} ({} blocks)",
+        path.display(),
+        snapshot.blocks.len()
+    ))?;
+    Ok(())
+}
+
+pub async fn restore(
+    adapter_path: String,
+    snapshot_path: PathBuf,
+    commit: bool,
+    yes: bool,
+) -> Result<()> {
     let loaded = snap::load_snapshot(&snapshot_path)
         .map_err(|e| anyhow!("failed to load snapshot: {}", e))?;
+
+    validate_snapshot_blocks(&loaded)?;
 
     let mut fmt = OutputFormatter::new(false);
     fmt.print_header(&format!(
@@ -163,6 +201,12 @@ pub async fn restore(adapter_path: String, snapshot_path: PathBuf, yes: bool) ->
     }
     println!("  Blocks    : {}", loaded.blocks.len());
 
+    if !commit {
+        println!("  Mode      : dry run (pass --commit to write to the vehicle)");
+        fmt.print_info("[DRY RUN] no changes written to vehicle")?;
+        return Ok(());
+    }
+
     if !yes && !confirm("Restore all blocks?")? {
         println!("Aborted.");
         return Ok(());
@@ -170,9 +214,15 @@ pub async fn restore(adapter_path: String, snapshot_path: PathBuf, yes: bool) ->
 
     let mut executor = create_executor(adapter_path).await?;
 
+    let mut checked_modules: Vec<Module> = Vec::new();
     for block in &loaded.blocks {
         let module = module_from_can_id(&block.id.module)
             .ok_or_else(|| anyhow!("unknown module CAN ID: {}", block.id.module))?;
+
+        if !checked_modules.contains(&module) {
+            executor.ensure_write_preconditions(module).await?;
+            checked_modules.push(module);
+        }
 
         let current = executor.read_asbuilt_block(module, block.did).await?;
 
@@ -210,6 +260,50 @@ pub async fn restore(adapter_path: String, snapshot_path: PathBuf, yes: bool) ->
     }
 
     fmt.print_success("Restore complete")?;
+    Ok(())
+}
+
+/// Validates every snapshot block against the catalog before anything is written.
+fn validate_snapshot_blocks(snapshot: &AsBuiltSnapshot) -> Result<()> {
+    if snapshot.blocks.is_empty() {
+        bail!("snapshot contains no blocks");
+    }
+
+    for block in &snapshot.blocks {
+        let module = module_from_can_id(&block.id.module)
+            .ok_or_else(|| anyhow!("unknown module CAN ID: {}", block.id.module))?;
+
+        let catalog = known_blocks_for_module(module);
+        if catalog.is_empty() {
+            bail!(
+                "no as-built catalog for module {:?}; refusing to restore block {}",
+                module,
+                block.id
+            );
+        }
+
+        let known = catalog
+            .iter()
+            .find(|known| known.did == block.did)
+            .ok_or_else(|| {
+                anyhow!(
+                    "DID {:04X} is not in the {:?} catalog; refusing to restore block {}",
+                    block.did,
+                    module,
+                    block.id
+                )
+            })?;
+
+        if known.expected_len != 0 && block.data.len() != known.expected_len {
+            bail!(
+                "block {} carries {} bytes but the catalog expects {}; refusing to restore",
+                block.id,
+                block.data.len(),
+                known.expected_len
+            );
+        }
+    }
+
     Ok(())
 }
 
@@ -330,26 +424,32 @@ fn module_name(module_arg: ModuleArg) -> &'static str {
 
 fn module_from_can_id(can_id_str: &str) -> Option<Module> {
     match can_id_str.to_ascii_uppercase().as_str() {
-        "726" => Some(Module::Bcm),
-        "720" => Some(Module::Ipc),
         "7E0" => Some(Module::Pcm),
         "7E1" => Some(Module::Tcm),
-        "760" => Some(Module::Abs),
-        "737" => Some(Module::Rcm),
-        "730" => Some(Module::Pscm),
+        "7E2" => Some(Module::Abs),
+        "7E3" => Some(Module::Rcm),
+        "7E4" => Some(Module::Pscm),
+        "726" => Some(Module::Bcm),
+        "720" => Some(Module::Ipc),
         "7D0" => Some(Module::Apim),
-        "736" => Some(Module::Pam),
-        "754" => Some(Module::Dsm),
+        "733" => Some(Module::Pam),
+        "727" => Some(Module::Dsm),
+        "703" => Some(Module::Hvac),
         _ => None,
     }
 }
 
 /// Returns the catalog of known as-built blocks for the given module.
-pub(crate) fn known_blocks(module: &ModuleArg) -> Vec<AsBuiltBlock> {
+pub(crate) fn known_blocks_for_module(module: Module) -> Vec<AsBuiltBlock> {
     match module {
-        ModuleArg::Bcm => faraday_asbuilt::bcm::get_known_blocks(),
-        ModuleArg::Ipc => faraday_asbuilt::ipc::get_known_blocks(),
-        ModuleArg::Pcm => faraday_asbuilt::pcm::get_known_blocks(),
+        Module::Bcm => faraday_asbuilt::bcm::get_known_blocks(),
+        Module::Ipc => faraday_asbuilt::ipc::get_known_blocks(),
+        Module::Pcm => faraday_asbuilt::pcm::get_known_blocks(),
         _ => vec![],
     }
+}
+
+/// Returns the catalog of known as-built blocks for the given module.
+pub(crate) fn known_blocks(module: &ModuleArg) -> Vec<AsBuiltBlock> {
+    known_blocks_for_module(Module::from(*module))
 }

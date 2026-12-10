@@ -308,7 +308,7 @@ fn asbuilt_show_decodes_tpms_units() {
 
 #[test]
 fn write_multibit_feature_round_trips() {
-    let emu = Emulator::spawn("none");
+    let emu = Emulator::spawn_with(&["--fault", "none", "--engine-off"]);
 
     let write = emu.run(&[
         "asbuilt",
@@ -319,6 +319,7 @@ fn write_multibit_feature_round_trips() {
         "unlock_beeps",
         "--value",
         "2",
+        "--commit",
         "--yes",
     ]);
     assert_success(&write, "asbuilt write unlock_beeps");
@@ -349,7 +350,7 @@ fn write_multibit_feature_round_trips() {
 
 #[test]
 fn write_and_restore_round_trip() {
-    let emu = Emulator::spawn("none");
+    let emu = Emulator::spawn_with(&["--fault", "none", "--engine-off"]);
     let snapshot = emu.dir.join("bcm-snapshot.json");
 
     let before = emu.run(&["asbuilt", "dump", "--module", "bcm"]);
@@ -376,6 +377,7 @@ fn write_and_restore_round_trip() {
         "drl_enabled",
         "--value",
         "false",
+        "--commit",
         "--yes",
     ]);
     assert_success(&write, "asbuilt write");
@@ -392,7 +394,13 @@ fn write_and_restore_round_trip() {
         "feature not changed:\n{body}"
     );
 
-    let restore = emu.run(&["asbuilt", "restore", snapshot.to_str().unwrap(), "--yes"]);
+    let restore = emu.run(&[
+        "asbuilt",
+        "restore",
+        snapshot.to_str().unwrap(),
+        "--commit",
+        "--yes",
+    ]);
     assert_success(&restore, "asbuilt restore");
 
     let after_restore = emu.run(&["asbuilt", "dump", "--module", "bcm"]);
@@ -427,11 +435,17 @@ fn profile_validate_accepts_known_feature() {
 
 #[test]
 fn profile_apply_writes_feature() {
-    let emu = Emulator::spawn("none");
+    let emu = Emulator::spawn_with(&["--fault", "none", "--engine-off"]);
     let profile = emu.dir.join("profile.yaml");
     fs::write(&profile, "modules:\n  bcm:\n    drl_enabled: false\n").expect("write profile");
 
-    let out = emu.run(&["profile", "apply", profile.to_str().unwrap(), "--yes"]);
+    let out = emu.run(&[
+        "profile",
+        "apply",
+        profile.to_str().unwrap(),
+        "--commit",
+        "--yes",
+    ]);
     assert_success(&out, "profile apply");
     assert!(text(&out).contains("Summary: 1 written, 0 failed"));
 
@@ -487,4 +501,217 @@ fn bus_error_fault_surfaces_as_error() {
         "bus error was not reported:\n{}",
         text(&out)
     );
+}
+
+#[test]
+fn write_defaults_to_dry_run() {
+    let emu = Emulator::spawn_with(&["--fault", "none", "--engine-off"]);
+
+    let write = emu.run(&[
+        "asbuilt",
+        "write",
+        "--module",
+        "bcm",
+        "--feature",
+        "drl_enabled",
+        "--value",
+        "false",
+        "--yes",
+    ]);
+    assert_success(&write, "dry-run write");
+    assert!(
+        text(&write).contains("DRY RUN"),
+        "dry run was not announced:\n{}",
+        text(&write)
+    );
+
+    let dump = emu.run(&["asbuilt", "dump", "--module", "bcm"]);
+    assert_success(&dump, "asbuilt dump after dry run");
+    assert!(
+        text(&dump).contains("0000000403000000"),
+        "dry run changed vehicle state:\n{}",
+        text(&dump)
+    );
+}
+
+#[test]
+fn write_refused_when_engine_is_running() {
+    let emu = Emulator::spawn("none");
+
+    let out = emu.run(&[
+        "asbuilt",
+        "write",
+        "--module",
+        "bcm",
+        "--feature",
+        "drl_enabled",
+        "--value",
+        "false",
+        "--commit",
+        "--yes",
+    ]);
+    assert!(
+        !out.status.success(),
+        "write with the engine running reported success:\n{}",
+        text(&out)
+    );
+    assert!(
+        text(&out).contains("engine is running"),
+        "refusal did not explain the running engine:\n{}",
+        text(&out)
+    );
+}
+
+#[test]
+fn write_refused_on_low_battery_voltage() {
+    let emu = Emulator::spawn_with(&["--fault", "none", "--engine-off", "--voltage", "11.5"]);
+
+    let out = emu.run(&[
+        "asbuilt",
+        "write",
+        "--module",
+        "bcm",
+        "--feature",
+        "drl_enabled",
+        "--value",
+        "false",
+        "--commit",
+        "--yes",
+    ]);
+    assert!(
+        !out.status.success(),
+        "write on a low battery reported success:\n{}",
+        text(&out)
+    );
+    assert!(
+        text(&out).contains("below the 12.4 V minimum"),
+        "refusal did not explain the low voltage:\n{}",
+        text(&out)
+    );
+}
+
+#[test]
+fn write_refused_with_communication_dtc() {
+    let emu = Emulator::spawn_with(&["--fault", "none", "--engine-off", "--stored-dtc", "U0100"]);
+
+    let out = emu.run(&[
+        "asbuilt",
+        "write",
+        "--module",
+        "bcm",
+        "--feature",
+        "drl_enabled",
+        "--value",
+        "false",
+        "--commit",
+        "--yes",
+    ]);
+    assert!(
+        !out.status.success(),
+        "write with an active communication DTC reported success:\n{}",
+        text(&out)
+    );
+    assert!(
+        text(&out).contains("U0100"),
+        "refusal did not name the communication DTC:\n{}",
+        text(&out)
+    );
+}
+
+#[test]
+fn write_rolls_back_when_read_back_differs() {
+    let emu = Emulator::spawn_with(&["--fault", "none", "--engine-off", "--mangle-write-readback"]);
+
+    let write = emu.run(&[
+        "asbuilt",
+        "write",
+        "--module",
+        "bcm",
+        "--feature",
+        "drl_enabled",
+        "--value",
+        "false",
+        "--commit",
+        "--yes",
+    ]);
+    assert!(
+        !write.status.success(),
+        "mangled read-back was accepted as a successful write:\n{}",
+        text(&write)
+    );
+    let body = text(&write);
+    assert!(
+        body.contains("rolled back"),
+        "failure did not report the rollback:\n{body}"
+    );
+
+    let dump = emu.run(&["asbuilt", "dump", "--module", "bcm"]);
+    assert_success(&dump, "asbuilt dump after rollback");
+    let body = text(&dump);
+    assert!(
+        body.contains("0000000403000000"),
+        "rollback did not restore the original block:\n{body}"
+    );
+    assert!(
+        body.contains("DRL Enabled"),
+        "rollback did not restore the original feature value:\n{body}"
+    );
+}
+
+#[test]
+fn restore_rejects_blocks_outside_the_catalog() {
+    let dir = unique_dir();
+    let snapshot = dir.join("bad-snapshot.json");
+    fs::write(
+        &snapshot,
+        r#"{"timestamp":"2026-12-10T00:00:00Z","blocks":[{"id":{"module":"726","id":"99"},"description":"bogus","did":29249,"data":[0,0,0,0,0,0,0,0],"expected_len":8,"checksum":"None","features":[]}]}"#,
+    )
+    .expect("write snapshot");
+
+    let out = run(
+        &dir,
+        &dir,
+        &["asbuilt", "restore", snapshot.to_str().unwrap()],
+    );
+    assert!(
+        !out.status.success(),
+        "restore of an unknown DID reported success:\n{}",
+        text(&out)
+    );
+    assert!(
+        text(&out).contains("not in the"),
+        "refusal did not mention the catalog whitelist:\n{}",
+        text(&out)
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn restore_rejects_wrong_block_length() {
+    let dir = unique_dir();
+    let snapshot = dir.join("short-snapshot.json");
+    fs::write(
+        &snapshot,
+        r#"{"timestamp":"2026-12-10T00:00:00Z","blocks":[{"id":{"module":"726","id":"01"},"description":"BCM block 01","did":1793,"data":[0,0],"expected_len":8,"checksum":"None","features":[]}]}"#,
+    )
+    .expect("write snapshot");
+
+    let out = run(
+        &dir,
+        &dir,
+        &["asbuilt", "restore", snapshot.to_str().unwrap()],
+    );
+    assert!(
+        !out.status.success(),
+        "restore of a short block reported success:\n{}",
+        text(&out)
+    );
+    assert!(
+        text(&out).contains("catalog expects"),
+        "refusal did not mention the expected length:\n{}",
+        text(&out)
+    );
+
+    let _ = fs::remove_dir_all(&dir);
 }

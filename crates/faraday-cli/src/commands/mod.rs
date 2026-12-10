@@ -18,9 +18,9 @@ pub mod session;
 pub mod vin;
 
 /// Opens the vLinker FS adapter at `adapter_path` and returns a ready [`CommandExecutor`].
-pub async fn create_executor(
-    adapter_path: String,
-) -> Result<CommandExecutor<IsoTp<Box<dyn LinkLayer>>>> {
+pub type AppExecutor = CommandExecutor<IsoTp<Box<dyn LinkLayer>>>;
+
+pub async fn create_executor(adapter_path: String) -> Result<AppExecutor> {
     let mut vlinker = VLinkerFs::with_port_name(&adapter_path)?;
     vlinker.connect().await?;
     Ok(CommandExecutor::new(IsoTp::new(Box::new(vlinker))))

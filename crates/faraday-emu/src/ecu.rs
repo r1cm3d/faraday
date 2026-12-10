@@ -77,6 +77,8 @@ pub struct SimulatedEcu {
     unlocked: HashSet<(u32, u8)>,
     pending_seeds: HashMap<u32, Vec<u8>>,
     written_blocks: HashMap<(u32, u16), Vec<u8>>,
+    mangle_armed: bool,
+    mangle_consumed: bool,
     fault: FaultMode,
     config: SimConfig,
     state: SimState,
@@ -110,6 +112,8 @@ impl SimulatedEcu {
             unlocked: HashSet::new(),
             pending_seeds: HashMap::new(),
             written_blocks: HashMap::new(),
+            mangle_armed: false,
+            mangle_consumed: false,
             fault,
             config,
             state: SimState::new(),
@@ -366,6 +370,9 @@ impl SimulatedEcu {
         let did = ((payload[1] as u16) << 8) | payload[2] as u16;
         self.written_blocks
             .insert((request_id, did), payload[3..].to_vec());
+        if self.config.mangle_write_readback && !self.mangle_consumed {
+            self.mangle_armed = true;
+        }
         Some(vec![0x6E, payload[1], payload[2]])
     }
 
@@ -513,7 +520,15 @@ impl SimulatedEcu {
                 }
                 Some(resp)
             }
-            0x03 => Some(vec![0x43, 0x00]),
+            0x03 => {
+                let mut resp = vec![0x43, self.config.stored_dtcs.len() as u8];
+                for code in &self.config.stored_dtcs {
+                    if let Some(bytes) = crate::config::encode_dtc(code) {
+                        resp.extend_from_slice(&bytes);
+                    }
+                }
+                Some(resp)
+            }
             0x04 => Some(vec![0x44]),
             0x07 => Some(vec![0x47, 0x00]),
             0x09 if payload.len() >= 2 && payload[1] == 0x02 => {
@@ -530,7 +545,17 @@ impl SimulatedEcu {
                 let did = ((payload[1] as u16) << 8) | payload[2] as u16;
                 let stored = self.written_blocks.get(&(request_id, did)).cloned();
                 let data = match stored {
-                    Some(data) => data,
+                    Some(data) => {
+                        let mut data = data;
+                        if self.mangle_armed {
+                            self.mangle_armed = false;
+                            self.mangle_consumed = true;
+                            if let Some(first) = data.first_mut() {
+                                *first ^= 0xFF;
+                            }
+                        }
+                        data
+                    }
                     None => match request_id {
                         0x7DF | 0x7E0 => self.did_pcm(did),
                         0x7E1 => self.did_tcm(did),
@@ -1261,6 +1286,66 @@ mod tests {
             drain_iso_tp(&mut ecu, 0x726),
             vec![NEGATIVE_RESPONSE, 0x2E, NRC_SECURITY_ACCESS_DENIED]
         );
+    }
+
+    #[test]
+    fn mode03_reports_configured_dtcs() {
+        let config = SimConfig {
+            stored_dtcs: vec!["U0100".to_string()],
+            ..SimConfig::default()
+        };
+        let mut ecu = SimulatedEcu::with_config(FaultMode::None, config);
+        send_request(&mut ecu, 0x7DF, &[0x03]);
+        assert_eq!(drain_iso_tp(&mut ecu, 0x7DF), vec![0x43, 0x01, 0xC1, 0x00]);
+    }
+
+    #[test]
+    fn mode03_without_dtcs_is_unchanged() {
+        let mut ecu = SimulatedEcu::new();
+        send_request(&mut ecu, 0x7DF, &[0x03]);
+        assert_eq!(drain_iso_tp(&mut ecu, 0x7DF), vec![0x43, 0x00]);
+    }
+
+    #[test]
+    fn rejects_invalid_dtc_codes() {
+        let config = SimConfig {
+            stored_dtcs: vec!["X0100".to_string()],
+            ..SimConfig::default()
+        };
+        assert!(config.validate().is_err());
+    }
+
+    #[test]
+    fn mangles_only_the_first_read_back_after_a_write() {
+        let config = SimConfig {
+            mangle_write_readback: true,
+            ..SimConfig::default()
+        };
+        let mut ecu = SimulatedEcu::with_config(FaultMode::None, config);
+
+        send_request(&mut ecu, 0x726, &[0x10, EXTENDED_SESSION]);
+        drain_iso_tp(&mut ecu, 0x726);
+        send_request(&mut ecu, 0x726, &[0x27, ASBUILT_ACCESS_LEVEL]);
+        let seed_response = drain_iso_tp(&mut ecu, 0x726);
+        let key = seed_key::compute_key(&seed_response[2..], ASBUILT_ACCESS_LEVEL).unwrap();
+        let mut key_request = vec![0x27, ASBUILT_ACCESS_LEVEL + 1];
+        key_request.extend_from_slice(&key);
+        send_request(&mut ecu, 0x726, &key_request);
+        drain_iso_tp(&mut ecu, 0x726);
+
+        let new_data = [1u8, 2, 3, 4, 5, 6, 7, 8];
+        let mut write_request = vec![0x2E, 0x07, 0x01];
+        write_request.extend_from_slice(&new_data);
+        send_request(&mut ecu, 0x726, &write_request);
+        assert_eq!(drain_iso_tp(&mut ecu, 0x726), vec![0x6E, 0x07, 0x01]);
+
+        send_request(&mut ecu, 0x726, &[0x22, 0x07, 0x01]);
+        let first_read = drain_iso_tp(&mut ecu, 0x726);
+        assert_eq!(&first_read[3..], &[new_data[0] ^ 0xFF, 2, 3, 4, 5, 6, 7, 8]);
+
+        send_request(&mut ecu, 0x726, &[0x22, 0x07, 0x01]);
+        let second_read = drain_iso_tp(&mut ecu, 0x726);
+        assert_eq!(&second_read[3..], &new_data);
     }
 
     #[test]

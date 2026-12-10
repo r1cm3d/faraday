@@ -51,6 +51,18 @@ pub enum Error {
     /// The requested operation is not supported by this adapter or module.
     #[error("Unsupported operation: {operation}")]
     Unsupported { operation: String },
+
+    /// The adapter reported a bus-level error (BUS ERROR / CAN ERROR / FB ERROR).
+    #[error("Bus error: {message}")]
+    BusError { message: String },
+
+    /// Write preconditions (KOEO, voltage, DTC state) are not satisfied.
+    #[error("Preconditions not met: {}", reasons.join("; "))]
+    PreconditionsNotMet { reasons: Vec<String> },
+
+    /// A written block did not read back as expected.
+    #[error("Write verification failed for DID {did:04X}: {message}")]
+    WriteVerificationFailed { did: u16, message: String },
 }
 
 impl Error {
@@ -94,5 +106,30 @@ impl Error {
         Self::Unsupported {
             operation: operation.into(),
         }
+    }
+
+    /// Creates a [`Error::BusError`] variant with the adapter message.
+    pub fn bus(message: impl Into<String>) -> Self {
+        Self::BusError {
+            message: message.into(),
+        }
+    }
+
+    /// Creates a [`Error::PreconditionsNotMet`] variant listing every failed check.
+    pub fn preconditions(reasons: Vec<String>) -> Self {
+        Self::PreconditionsNotMet { reasons }
+    }
+
+    /// Creates a [`Error::WriteVerificationFailed`] variant for `did`.
+    pub fn write_verification(did: u16, message: impl Into<String>) -> Self {
+        Self::WriteVerificationFailed {
+            did,
+            message: message.into(),
+        }
+    }
+
+    /// Returns `true` for adapter bus-level errors that are worth retrying.
+    pub fn is_bus_error(&self) -> bool {
+        matches!(self, Error::BusError { .. })
     }
 }

@@ -25,6 +25,10 @@ pub struct SimConfig {
     pub rpm: f64,
     /// Base battery voltage in volts, jittered per reading by the emulator.
     pub voltage: f64,
+    /// DTC codes (e.g. `U0100`) returned by J1979 mode 03; empty means no codes.
+    pub stored_dtcs: Vec<String>,
+    /// Flip one byte of the first read after a write to exercise rollback paths.
+    pub mangle_write_readback: bool,
 }
 
 impl Default for SimConfig {
@@ -33,6 +37,8 @@ impl Default for SimConfig {
             vin: DEFAULT_VIN.to_string(),
             rpm: DEFAULT_RPM,
             voltage: DEFAULT_VOLTAGE,
+            stored_dtcs: Vec::new(),
+            mangle_write_readback: false,
         }
     }
 }
@@ -62,7 +68,53 @@ impl SimConfig {
         if !(0.0..=65.535).contains(&self.voltage) {
             bail!("scenario voltage must be within 0..=65.535");
         }
+        for dtc in &self.stored_dtcs {
+            if !is_valid_dtc_code(dtc) {
+                bail!(
+                    "scenario stored_dtcs entry '{}' is not a valid DTC (expected e.g. P0300, U0100)",
+                    dtc
+                );
+            }
+        }
         Ok(())
+    }
+}
+
+/// Checks a DTC code has the J2012-DA letter-and-hex shape Faraday can encode.
+fn is_valid_dtc_code(code: &str) -> bool {
+    let bytes = code.as_bytes();
+    if bytes.len() != 5 {
+        return false;
+    }
+    matches!(bytes[0], b'P' | b'C' | b'B' | b'U')
+        && (b'0'..=b'3').contains(&bytes[1])
+        && bytes[2..].iter().all(|b| b.is_ascii_hexdigit())
+}
+
+/// Encodes a DTC string such as `U0100` into its two on-the-wire bytes.
+pub fn encode_dtc(code: &str) -> Option<[u8; 2]> {
+    let bytes = code.as_bytes();
+    if !is_valid_dtc_code(code) {
+        return None;
+    }
+    let prefix = match bytes[0] {
+        b'P' => 0u8,
+        b'C' => 1,
+        b'B' => 2,
+        b'U' => 3,
+        _ => return None,
+    };
+    let first = (prefix << 6) | ((bytes[1] - b'0') << 4) | hex_nibble(bytes[2])?;
+    let second = (hex_nibble(bytes[3])? << 4) | hex_nibble(bytes[4])?;
+    Some([first, second])
+}
+
+fn hex_nibble(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        _ => None,
     }
 }
 

@@ -17,15 +17,17 @@ pub async fn execute(adapter_path: String, action: AsBuiltAction) -> Result<()> 
             module,
             feature,
             value,
-            dry_run,
+            commit,
             yes,
-        } => super::asbuilt_write::write(adapter_path, module, feature, value, dry_run, yes).await,
+        } => super::asbuilt_write::write(adapter_path, module, feature, value, commit, yes).await,
         AsBuiltAction::Snapshot { module, output } => {
             super::asbuilt_write::snapshot(adapter_path, module, output).await
         }
-        AsBuiltAction::Restore { snapshot, yes } => {
-            super::asbuilt_write::restore(adapter_path, snapshot, yes).await
-        }
+        AsBuiltAction::Restore {
+            snapshot,
+            commit,
+            yes,
+        } => super::asbuilt_write::restore(adapter_path, snapshot, commit, yes).await,
     }
 }
 

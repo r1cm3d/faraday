@@ -53,6 +53,25 @@ struct Args {
 
     #[arg(long, help = "Base battery voltage in volts (overrides scenario)")]
     voltage: Option<f64>,
+
+    #[arg(
+        long,
+        help = "Report zero RPM so write preconditions see KOEO (overrides scenario)"
+    )]
+    engine_off: bool,
+
+    #[arg(
+        long,
+        value_name = "CODE",
+        help = "DTC code (e.g. U0100) returned by mode 03; repeatable"
+    )]
+    stored_dtc: Vec<String>,
+
+    #[arg(
+        long,
+        help = "Corrupt the first read-back after each write to exercise rollback"
+    )]
+    mangle_write_readback: bool,
 }
 
 #[tokio::main]
@@ -72,6 +91,15 @@ async fn main() -> Result<()> {
     }
     if let Some(voltage) = args.voltage {
         config.voltage = voltage;
+    }
+    if args.engine_off {
+        config.rpm = 0.0;
+    }
+    if !args.stored_dtc.is_empty() {
+        config.stored_dtcs = args.stored_dtc;
+    }
+    if args.mangle_write_readback {
+        config.mangle_write_readback = true;
     }
     config.validate()?;
 

@@ -2,46 +2,16 @@
 As-built configuration read commands.
 
 Reads raw block data from vehicle modules via UDS ReadDataByIdentifier,
-with automatic CAN bus switching (HS-CAN vs MS-CAN) per module.
+with automatic CAN bus switching (HS-CAN vs MS-CAN) per module. The read
+and write implementations live in the `write_asbuilt` and `write_safety`
+modules; this file holds the remaining as-built helpers and their tests.
 */
-
-use super::CommandExecutor;
-use crate::{
-    protocol::uds::{DataIdentifier, DiagnosticSession, Uds},
-    transport::IsoTpTransport,
-    Module, Result,
-};
-use tracing::info;
-
-impl<T: IsoTpTransport> CommandExecutor<T> {
-    /// Read a raw as-built configuration block from a module via UDS DID.
-    ///
-    /// Switches the CAN bus to the correct speed for the module, enters
-    /// extended diagnostic session, then reads the given DID.
-    pub async fn read_asbuilt_block(&mut self, module: Module, did: u16) -> Result<Vec<u8>> {
-        info!("Reading as-built block DID {:04X} from {:?}", did, module);
-
-        self.ensure_session(module, DiagnosticSession::Extended)
-            .await?;
-
-        let data = {
-            let mut uds = Uds::new(&mut self.transport);
-            uds.read_data_by_identifier(
-                module.request_id(),
-                module.response_id(),
-                DataIdentifier(did),
-            )
-            .await?
-        };
-        self.sessions_mut().touch();
-        Ok(data)
-    }
-}
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::{CanBus, CanId};
+    use crate::commands::CommandExecutor;
+    use crate::transport::IsoTpTransport;
+    use crate::{CanBus, CanId, Module, Result};
     use async_trait::async_trait;
     use std::sync::{Arc, Mutex};
 
