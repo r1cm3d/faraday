@@ -1,0 +1,4 @@
+# Scenario for faraday-emu. Pass with: faraday-emu --scenario examples/emulator-scenario.yml
+vin: "1FA6P8TH5H5123456"
+rpm: 800
+voltage: 14.1

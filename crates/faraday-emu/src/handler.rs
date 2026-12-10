@@ -1,6 +1,7 @@
 //! STN/ELM327 command parser and ECU request dispatcher.
 
-use crate::ecu::SimulatedEcu;
+use crate::config::SimConfig;
+use crate::ecu::{FaultMode, SimulatedEcu};
 use faraday_core::{CanFrame, CanId};
 
 /// Decoded representation of a single STN/ELM327 protocol command.
@@ -31,10 +32,16 @@ pub struct EcuHandler {
 }
 
 impl EcuHandler {
-    /// Creates a new handler with a freshly initialized simulated ECU.
-    pub fn new() -> Self {
+    /// Creates a new handler whose ECU injects `fault` into every request.
+    #[cfg(test)]
+    pub fn with_fault(fault: FaultMode) -> Self {
+        Self::with_config(fault, SimConfig::default())
+    }
+
+    /// Creates a new handler with explicit fault injection and scenario values.
+    pub fn with_config(fault: FaultMode, config: SimConfig) -> Self {
         Self {
-            ecu: SimulatedEcu::new(),
+            ecu: SimulatedEcu::with_config(fault, config),
         }
     }
 
@@ -68,12 +75,16 @@ impl EcuHandler {
                 self.ecu.process_frame(&frame);
                 b"OK\r\n>".to_vec()
             }
-            StnCommand::Strx => match self.ecu.pop_response() {
-                None => b"\r\n>".to_vec(),
-                Some(f) => {
-                    format!("{:03X},{}\r\n>", f.id.id(), hex::encode_upper(&f.data)).into_bytes()
+            StnCommand::Strx => {
+                if self.ecu.fault() == FaultMode::BusError {
+                    return b"BUS ERROR\r\n>".to_vec();
                 }
-            },
+                match self.ecu.pop_response() {
+                    None => b"\r\n>".to_vec(),
+                    Some(f) => format!("{:03X},{}\r\n>", f.id.id(), hex::encode_upper(&f.data))
+                        .into_bytes(),
+                }
+            }
             StnCommand::Unknown => b"?\r\n>".to_vec(),
         }
     }
@@ -114,7 +125,7 @@ mod tests {
 
     #[test]
     fn stpx_then_strx_returns_frame() {
-        let mut h = EcuHandler::new();
+        let mut h = EcuHandler::with_fault(FaultMode::None);
         h.handle(EcuHandler::parse_command("STPX H:7DF,0,02010C55555555"));
         let resp = h.handle(EcuHandler::parse_command("STRX"));
         let s = String::from_utf8(resp).unwrap();
@@ -124,7 +135,15 @@ mod tests {
 
     #[test]
     fn strx_with_empty_queue_returns_empty_prompt() {
-        let mut h = EcuHandler::new();
+        let mut h = EcuHandler::with_fault(FaultMode::None);
         assert_eq!(h.handle(StnCommand::Strx), b"\r\n>");
+    }
+
+    #[test]
+    fn bus_error_fault_returns_adapter_error() {
+        let mut h = EcuHandler::with_fault(FaultMode::BusError);
+        h.handle(EcuHandler::parse_command("STPX H:7DF,0,02010C55555555"));
+        let resp = h.handle(StnCommand::Strx);
+        assert_eq!(resp, b"BUS ERROR\r\n>");
     }
 }

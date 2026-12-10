@@ -5,12 +5,15 @@ Creates a virtual serial port (PTY) that speaks the ELM327/STN text protocol,
 allowing faraday to connect as if it were a real OBD-II adapter.
 */
 
+mod config;
 mod ecu;
 mod handler;
 mod pty;
 
 use anyhow::{Context, Result};
 use clap::Parser;
+use config::SimConfig;
+use ecu::FaultMode;
 use handler::EcuHandler;
 use pty::PtyPair;
 use std::os::unix::io::{AsRawFd, OwnedFd};
@@ -27,12 +30,54 @@ struct Args {
 
     #[arg(short, long, action = clap::ArgAction::Count)]
     verbose: u8,
+
+    #[arg(
+        long,
+        value_enum,
+        default_value = "none",
+        help = "Inject a transport fault"
+    )]
+    fault: FaultMode,
+
+    #[arg(
+        long,
+        value_name = "FILE",
+        help = "Load VIN/RPM/voltage from a YAML scenario"
+    )]
+    scenario: Option<PathBuf>,
+
+    #[arg(long, help = "VIN reported by the emulated PCM (overrides scenario)")]
+    vin: Option<String>,
+
+    #[arg(
+        long,
+        help = "Base idle RPM reported by the emulated PCM (overrides scenario)"
+    )]
+    rpm: Option<f64>,
+
+    #[arg(long, help = "Base battery voltage in volts (overrides scenario)")]
+    voltage: Option<f64>,
 }
 
 #[tokio::main]
 async fn main() -> Result<()> {
     let args = Args::parse();
     setup_logging(args.verbose);
+
+    let mut config = match &args.scenario {
+        Some(path) => SimConfig::load(path)?,
+        None => SimConfig::default(),
+    };
+    if let Some(vin) = args.vin {
+        config.vin = vin;
+    }
+    if let Some(rpm) = args.rpm {
+        config.rpm = rpm;
+    }
+    if let Some(voltage) = args.voltage {
+        config.voltage = voltage;
+    }
+    config.validate()?;
 
     let pair = PtyPair::open(args.link.as_deref()).context("Failed to open PTY")?;
     println!("{}", pair.slave_path.display());
@@ -41,7 +86,7 @@ async fn main() -> Result<()> {
     let _cleanup = pair.cleanup;
     let async_fd = AsyncFd::new(pair.master).context("Failed to register PTY with tokio")?;
 
-    let mut handler = EcuHandler::new();
+    let mut handler = EcuHandler::with_config(args.fault, config);
     let mut sigterm = signal::unix::signal(signal::unix::SignalKind::terminate())
         .context("Failed to install SIGTERM handler")?;
 
