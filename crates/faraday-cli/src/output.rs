@@ -155,7 +155,7 @@ impl OutputFormatter {
             name: String,
             description: String,
             value: String,
-            raw: u8,
+            raw: u32,
         }
 
         let output = DumpOutput {

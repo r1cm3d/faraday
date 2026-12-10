@@ -269,6 +269,85 @@ fn asbuilt_show_decodes_feature() {
 }
 
 #[test]
+fn asbuilt_show_decodes_multibit_feature() {
+    let emu = Emulator::spawn("none");
+    let out = emu.run(&[
+        "asbuilt",
+        "show",
+        "--module",
+        "bcm",
+        "--feature",
+        "welcome_lighting",
+    ]);
+    assert_success(&out, "asbuilt show welcome_lighting");
+    let body = text(&out);
+    assert!(
+        body.contains("3 seconds") && body.contains("raw: 3"),
+        "multi-bit field decoded incorrectly:\n{body}"
+    );
+}
+
+#[test]
+fn asbuilt_show_decodes_tpms_units() {
+    let emu = Emulator::spawn("none");
+    let out = emu.run(&[
+        "asbuilt",
+        "show",
+        "--module",
+        "ipc",
+        "--feature",
+        "tpms_display_units",
+    ]);
+    assert_success(&out, "asbuilt show tpms_display_units");
+    let body = text(&out);
+    assert!(
+        body.contains("kpa") && body.contains("raw: 8"),
+        "tpms units decoded incorrectly:\n{body}"
+    );
+}
+
+#[test]
+fn write_multibit_feature_round_trips() {
+    let emu = Emulator::spawn("none");
+
+    let write = emu.run(&[
+        "asbuilt",
+        "write",
+        "--module",
+        "bcm",
+        "--feature",
+        "unlock_beeps",
+        "--value",
+        "2",
+        "--yes",
+    ]);
+    assert_success(&write, "asbuilt write unlock_beeps");
+
+    let dump = emu.run(&["asbuilt", "dump", "--module", "bcm"]);
+    assert_success(&dump, "asbuilt dump after multi-bit write");
+    assert!(
+        text(&dump).contains("0008020000020000"),
+        "block bytes not updated:\n{}",
+        text(&dump)
+    );
+
+    let show = emu.run(&[
+        "asbuilt",
+        "show",
+        "--module",
+        "bcm",
+        "--feature",
+        "unlock_beeps",
+    ]);
+    assert_success(&show, "asbuilt show unlock_beeps");
+    let body = text(&show);
+    assert!(
+        body.contains("Double Beep") && body.contains("raw: 2"),
+        "multi-bit write did not round-trip:\n{body}"
+    );
+}
+
+#[test]
 fn write_and_restore_round_trip() {
     let emu = Emulator::spawn("none");
     let snapshot = emu.dir.join("bcm-snapshot.json");

@@ -51,6 +51,8 @@ mod tests {
                 description: "test block".to_string(),
                 did: 0x0701,
                 data: vec![0xAB, 0xCD],
+                expected_len: 2,
+                checksum: crate::Checksum::None,
                 features: vec![],
             }],
         }

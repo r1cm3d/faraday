@@ -7,17 +7,20 @@ interpretation of raw as-built data.
 
 # Safety
 
-This crate is data-only and contains no write functionality. It provides
-read-only access to configuration interpretations.
+The encoder operates on in-memory byte slices and never talks to a
+vehicle. Callers are responsible for snapshots, preconditions, and
+read-back verification.
 */
 
 pub mod bcm;
 pub mod ipc;
 pub mod pcm;
 
+pub mod catalog;
 pub mod decoder;
 pub mod encoder;
 pub mod error;
+pub mod field;
 pub mod snapshot;
 pub mod types;
 

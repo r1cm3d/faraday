@@ -50,6 +50,9 @@ async fn main() -> Result<()> {
 }
 
 async fn run_command(args: Args) -> Result<()> {
+    faraday_asbuilt::catalog::validate_all()
+        .map_err(|err| anyhow::anyhow!("as-built catalog validation failed: {}", err))?;
+
     match args.command {
         Commands::ReadDtc {
             module,

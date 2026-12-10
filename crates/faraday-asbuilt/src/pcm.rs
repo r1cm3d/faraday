@@ -5,7 +5,7 @@ The PCM controls engine and transmission parameters. Most PCM configuration
 is not user-modifiable and relates to emissions compliance and performance.
 */
 
-use crate::{AsBuiltBlock, BitPosition, BlockId, Feature, FeatureType};
+use crate::{AsBuiltBlock, BitPosition, BlockId, Checksum, Feature, FeatureType};
 use std::collections::HashMap;
 
 /// Returns all known PCM as-built blocks with their feature catalog.
@@ -24,17 +24,19 @@ fn create_block_7e0_01() -> AsBuiltBlock {
         description: "PCM Configuration Block 01 - Engine Parameters".to_string(),
         did: 0xE001,
         data: vec![0; 8],
+        expected_len: 8,
+        checksum: Checksum::None,
         features: vec![
             Feature {
                 name: "fuel_type".to_string(),
                 description: "Fuel Type Configuration".to_string(),
-                bit_position: BitPosition { byte: 2, bit: 0 },
+                bit_position: BitPosition::new(2, 0, 2),
                 feature_type: FeatureType::Enumerated { values: fuel_types },
             },
             Feature {
                 name: "auto_start_stop".to_string(),
                 description: "Auto Start-Stop Feature".to_string(),
-                bit_position: BitPosition { byte: 4, bit: 3 },
+                bit_position: BitPosition::new(4, 3, 1),
                 feature_type: FeatureType::Boolean {
                     true_description: "Auto Start-Stop Enabled".to_string(),
                     false_description: "Auto Start-Stop Disabled".to_string(),
@@ -43,7 +45,7 @@ fn create_block_7e0_01() -> AsBuiltBlock {
             Feature {
                 name: "idle_speed_offset".to_string(),
                 description: "Idle Speed Offset".to_string(),
-                bit_position: BitPosition { byte: 6, bit: 0 },
+                bit_position: BitPosition::new(6, 0, 4),
                 feature_type: FeatureType::Numeric {
                     min: 0,
                     max: 15,
@@ -96,6 +98,7 @@ mod tests {
         assert_eq!(fuel_type_feature.name, "fuel_type");
         assert_eq!(fuel_type_feature.bit_position.byte, 2);
         assert_eq!(fuel_type_feature.bit_position.bit, 0);
+        assert_eq!(fuel_type_feature.bit_position.width, 2);
     }
 
     #[test]

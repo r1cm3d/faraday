@@ -5,7 +5,7 @@ The BCM controls various convenience and comfort features including
 lighting, locking, and other body functions.
 */
 
-use crate::{AsBuiltBlock, BitPosition, BlockId, Feature, FeatureType};
+use crate::{AsBuiltBlock, BitPosition, BlockId, Checksum, Feature, FeatureType};
 use std::collections::HashMap;
 
 /// Returns all known BCM as-built blocks with their feature catalog.
@@ -19,11 +19,13 @@ fn create_block_726_01() -> AsBuiltBlock {
         description: "BCM Configuration Block 01 - Lighting and DRL".to_string(),
         did: 0x0701,
         data: vec![0; 8], // Placeholder data
+        expected_len: 8,
+        checksum: Checksum::None,
         features: vec![
             Feature {
                 name: "drl_enabled".to_string(),
                 description: "Daytime Running Lights Enable".to_string(),
-                bit_position: BitPosition { byte: 3, bit: 2 },
+                bit_position: BitPosition::new(3, 2, 1),
                 feature_type: FeatureType::Boolean {
                     true_description: "DRL Enabled".to_string(),
                     false_description: "DRL Disabled".to_string(),
@@ -32,7 +34,7 @@ fn create_block_726_01() -> AsBuiltBlock {
             Feature {
                 name: "auto_headlights".to_string(),
                 description: "Automatic Headlight Control".to_string(),
-                bit_position: BitPosition { byte: 2, bit: 4 },
+                bit_position: BitPosition::new(2, 4, 1),
                 feature_type: FeatureType::Boolean {
                     true_description: "Auto Headlights Enabled".to_string(),
                     false_description: "Manual Headlights Only".to_string(),
@@ -41,7 +43,7 @@ fn create_block_726_01() -> AsBuiltBlock {
             Feature {
                 name: "welcome_lighting".to_string(),
                 description: "Welcome Lighting Duration".to_string(),
-                bit_position: BitPosition { byte: 4, bit: 0 },
+                bit_position: BitPosition::new(4, 0, 3),
                 feature_type: FeatureType::Numeric {
                     min: 0,
                     max: 7,
@@ -64,11 +66,13 @@ fn create_block_726_02() -> AsBuiltBlock {
         description: "BCM Configuration Block 02 - Security and Convenience".to_string(),
         did: 0x0702,
         data: vec![0; 8], // Placeholder data
+        expected_len: 8,
+        checksum: Checksum::None,
         features: vec![
             Feature {
                 name: "auto_lock_on_drive".to_string(),
                 description: "Auto Lock When Driving".to_string(),
-                bit_position: BitPosition { byte: 1, bit: 3 },
+                bit_position: BitPosition::new(1, 3, 1),
                 feature_type: FeatureType::Boolean {
                     true_description: "Auto Lock Enabled".to_string(),
                     false_description: "Auto Lock Disabled".to_string(),
@@ -77,7 +81,7 @@ fn create_block_726_02() -> AsBuiltBlock {
             Feature {
                 name: "unlock_beeps".to_string(),
                 description: "Number of Beeps on Unlock".to_string(),
-                bit_position: BitPosition { byte: 2, bit: 0 },
+                bit_position: BitPosition::new(2, 0, 2),
                 feature_type: FeatureType::Enumerated {
                     values: unlock_beeps,
                 },
@@ -85,7 +89,7 @@ fn create_block_726_02() -> AsBuiltBlock {
             Feature {
                 name: "remote_start_enabled".to_string(),
                 description: "Remote Start Feature".to_string(),
-                bit_position: BitPosition { byte: 5, bit: 1 },
+                bit_position: BitPosition::new(5, 1, 1),
                 feature_type: FeatureType::Boolean {
                     true_description: "Remote Start Enabled".to_string(),
                     false_description: "Remote Start Disabled".to_string(),
@@ -138,6 +142,11 @@ mod tests {
         assert_eq!(drl_feature.name, "drl_enabled");
         assert_eq!(drl_feature.bit_position.byte, 3);
         assert_eq!(drl_feature.bit_position.bit, 2);
+        assert_eq!(drl_feature.bit_position.width, 1);
+
+        let welcome = &block.features[2];
+        assert_eq!(welcome.name, "welcome_lighting");
+        assert_eq!(welcome.bit_position.width, 3);
     }
 
     #[test]

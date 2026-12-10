@@ -39,8 +39,24 @@ pub struct AsBuiltBlock {
     pub did: u16,
     /// Raw bytes returned by the ECU for this block.
     pub data: Vec<u8>,
+    /// Number of bytes this block occupies on the ECU. Zero means unspecified.
+    #[serde(default)]
+    pub expected_len: usize,
+    /// Checksum algorithm the ECU applies to this block, if any.
+    #[serde(default)]
+    pub checksum: Checksum,
     /// Catalog of features encoded in this block.
     pub features: Vec<Feature>,
+}
+
+/// Checksum applied to an as-built block after modifying a field.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Checksum {
+    /// The block carries no computed checksum.
+    #[default]
+    None,
+    /// The byte at `byte` holds the low 8 bits of the sum of all other bytes.
+    Sum8 { byte: usize },
 }
 
 /// A configurable feature encoded as a bit field within an as-built block.
@@ -50,19 +66,72 @@ pub struct Feature {
     pub name: String,
     /// Human-readable description of the feature.
     pub description: String,
-    /// Location of the bit field within the block data.
+    /// Location and width of the bit field within the block data.
     pub bit_position: BitPosition,
     /// Type and valid values for this feature.
     pub feature_type: FeatureType,
 }
 
-/// Location of a feature's bit field within a byte array.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+/// Bit numbering order for a field that spans more than one byte.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BitOrder {
+    /// Bit 0 is the least significant bit of the starting byte; later bits climb upward.
+    #[default]
+    Lsb0,
+    /// Bit 0 is the most significant bit of the starting byte; later bits descend.
+    Msb0,
+}
+
+/// Location and width of a feature's bit field within a byte array.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BitPosition {
     /// Zero-based byte index within the block data.
     pub byte: usize,
-    /// Bit index within the byte (0 = LSB, 7 = MSB).
+    /// Bit offset within the starting byte (0–7).
     pub bit: usize,
+    /// Number of consecutive bits occupied by the field (1–32).
+    pub width: u8,
+    /// Bit numbering order when the field crosses a byte boundary.
+    #[serde(default)]
+    pub order: BitOrder,
+}
+
+impl BitPosition {
+    /// Creates a field descriptor with [`BitOrder::Lsb0`] bit numbering.
+    pub fn new(byte: usize, bit: usize, width: u8) -> Self {
+        Self {
+            byte,
+            bit,
+            width,
+            order: BitOrder::Lsb0,
+        }
+    }
+
+    /// Sets the bit numbering order used when the field crosses a byte boundary.
+    pub fn with_order(mut self, order: BitOrder) -> Self {
+        self.order = order;
+        self
+    }
+
+    /// Highest value representable in this field.
+    pub fn max_value(&self) -> u32 {
+        if self.width >= 32 {
+            u32::MAX
+        } else {
+            (1u32 << self.width) - 1
+        }
+    }
+
+    /// Lowest byte index touched by this field.
+    pub fn first_byte(&self) -> usize {
+        self.byte
+    }
+
+    /// Highest byte index touched by this field.
+    pub fn last_byte(&self) -> usize {
+        self.byte + (self.bit + self.width as usize - 1) / 8
+    }
 }
 
 /// Describes the valid encoding for a feature's bit field.
@@ -74,11 +143,11 @@ pub enum FeatureType {
         false_description: String,
     },
     /// A multi-bit field mapping raw values to named variants.
-    Enumerated { values: HashMap<u8, String> },
+    Enumerated { values: HashMap<u32, String> },
     /// A numeric field with an inclusive valid range and optional unit.
     Numeric {
-        min: u8,
-        max: u8,
+        min: u32,
+        max: u32,
         unit: Option<String>,
     },
 }
@@ -89,7 +158,7 @@ pub struct FeatureValue {
     /// The feature definition that produced this value.
     pub feature: Feature,
     /// Raw bit-field value extracted from the block data.
-    pub raw_value: u8,
+    pub raw_value: u32,
     /// Human-readable interpretation of the raw value.
     pub interpreted_value: String,
 }

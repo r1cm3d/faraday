@@ -5,7 +5,7 @@ The IPC controls the instrument cluster display, gauges, warning lights,
 and various display preferences.
 */
 
-use crate::{AsBuiltBlock, BitPosition, BlockId, Feature, FeatureType};
+use crate::{AsBuiltBlock, BitPosition, BlockId, Checksum, Feature, FeatureType};
 use std::collections::HashMap;
 
 /// Returns all known IPC as-built blocks with their feature catalog.
@@ -31,11 +31,13 @@ fn create_block_720_01() -> AsBuiltBlock {
         description: "IPC Configuration Block 01 - Display Settings".to_string(),
         did: 0x0101,
         data: vec![0; 8],
+        expected_len: 8,
+        checksum: Checksum::None,
         features: vec![
             Feature {
                 name: "show_digital_speedometer".to_string(),
                 description: "Digital Speedometer Display".to_string(),
-                bit_position: BitPosition { byte: 2, bit: 1 },
+                bit_position: BitPosition::new(2, 1, 1),
                 feature_type: FeatureType::Boolean {
                     true_description: "Digital Speedometer Shown".to_string(),
                     false_description: "Analog Only".to_string(),
@@ -44,7 +46,7 @@ fn create_block_720_01() -> AsBuiltBlock {
             Feature {
                 name: "speed_units".to_string(),
                 description: "Speed Display Units".to_string(),
-                bit_position: BitPosition { byte: 1, bit: 0 },
+                bit_position: BitPosition::new(1, 0, 1),
                 feature_type: FeatureType::Enumerated {
                     values: speed_units,
                 },
@@ -52,13 +54,13 @@ fn create_block_720_01() -> AsBuiltBlock {
             Feature {
                 name: "temperature_units".to_string(),
                 description: "Temperature Display Units".to_string(),
-                bit_position: BitPosition { byte: 1, bit: 2 },
+                bit_position: BitPosition::new(1, 2, 1),
                 feature_type: FeatureType::Enumerated { values: temp_units },
             },
             Feature {
                 name: "show_compass".to_string(),
                 description: "Compass Display".to_string(),
-                bit_position: BitPosition { byte: 3, bit: 4 },
+                bit_position: BitPosition::new(3, 4, 1),
                 feature_type: FeatureType::Boolean {
                     true_description: "Compass Enabled".to_string(),
                     false_description: "Compass Disabled".to_string(),
@@ -79,11 +81,13 @@ fn create_block_720_02() -> AsBuiltBlock {
         description: "IPC Configuration Block 02 - Lighting and Animation".to_string(),
         did: 0x0102,
         data: vec![0; 8],
+        expected_len: 8,
+        checksum: Checksum::None,
         features: vec![
             Feature {
                 name: "welcome_animation".to_string(),
                 description: "Startup Welcome Animation".to_string(),
-                bit_position: BitPosition { byte: 0, bit: 7 },
+                bit_position: BitPosition::new(0, 7, 1),
                 feature_type: FeatureType::Boolean {
                     true_description: "Animation Enabled".to_string(),
                     false_description: "Animation Disabled".to_string(),
@@ -92,7 +96,7 @@ fn create_block_720_02() -> AsBuiltBlock {
             Feature {
                 name: "gauge_brightness".to_string(),
                 description: "Gauge Cluster Brightness".to_string(),
-                bit_position: BitPosition { byte: 2, bit: 0 },
+                bit_position: BitPosition::new(2, 0, 3),
                 feature_type: FeatureType::Enumerated {
                     values: brightness_levels,
                 },
@@ -100,7 +104,7 @@ fn create_block_720_02() -> AsBuiltBlock {
             Feature {
                 name: "show_ambient_temp".to_string(),
                 description: "Ambient Temperature Display".to_string(),
-                bit_position: BitPosition { byte: 1, bit: 5 },
+                bit_position: BitPosition::new(1, 5, 1),
                 feature_type: FeatureType::Boolean {
                     true_description: "Ambient Temp Shown".to_string(),
                     false_description: "Ambient Temp Hidden".to_string(),
@@ -109,7 +113,7 @@ fn create_block_720_02() -> AsBuiltBlock {
             Feature {
                 name: "auto_dim_cluster".to_string(),
                 description: "Auto Dim Cluster at Night".to_string(),
-                bit_position: BitPosition { byte: 4, bit: 2 },
+                bit_position: BitPosition::new(4, 2, 1),
                 feature_type: FeatureType::Boolean {
                     true_description: "Auto Dim Enabled".to_string(),
                     false_description: "Manual Brightness Only".to_string(),
@@ -121,19 +125,21 @@ fn create_block_720_02() -> AsBuiltBlock {
 
 fn create_block_720_04() -> AsBuiltBlock {
     let mut units = HashMap::new();
-    units.insert(4u8, "psi".to_string());
-    units.insert(8u8, "kpa".to_string());
-    units.insert(12u8, "bar".to_string());
+    units.insert(4u32, "psi".to_string());
+    units.insert(8u32, "kpa".to_string());
+    units.insert(12u32, "bar".to_string());
 
     AsBuiltBlock {
         id: BlockId::new("720", "04"),
         description: "IPC Configuration Block 04 - TPMS Display Settings".to_string(),
         did: 0x0401,
         data: vec![0; 1],
+        expected_len: 1,
+        checksum: Checksum::None,
         features: vec![Feature {
             name: "tpms_display_units".to_string(),
             description: "Tire Pressure Display Units".to_string(),
-            bit_position: BitPosition { byte: 0, bit: 0 },
+            bit_position: BitPosition::new(0, 0, 4),
             feature_type: FeatureType::Enumerated { values: units },
         }],
     }
@@ -199,5 +205,7 @@ mod tests {
         assert_eq!(block.features.len(), 1);
         assert_eq!(block.features[0].name, "tpms_display_units");
         assert_eq!(block.features[0].bit_position.byte, 0);
+        assert_eq!(block.features[0].bit_position.width, 4);
+        assert_eq!(block.expected_len, 1);
     }
 }

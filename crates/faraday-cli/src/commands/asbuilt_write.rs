@@ -37,6 +37,8 @@ pub async fn write(
     let mut new_data = current_data.clone();
     AsBuiltEncoder::encode_feature(&mut new_data, &feature, raw_value)
         .map_err(|e| anyhow!("encode error: {}", e))?;
+    AsBuiltEncoder::apply_checksum(&mut new_data, block.checksum)
+        .map_err(|e| anyhow!("checksum error: {}", e))?;
 
     let mut fmt = OutputFormatter::new(false);
     fmt.print_header(&format!("Write {} on module {:?}", feature_name, module))?;
@@ -221,8 +223,8 @@ pub(crate) fn find_feature(blocks: &[AsBuiltBlock], name: &str) -> Option<(AsBui
     None
 }
 
-/// Parses a raw string value into a `u8` according to the feature's type constraints.
-pub(crate) fn parse_value(feature: &Feature, raw: &str) -> Result<u8> {
+/// Parses a raw string value into a `u32` according to the feature's type constraints.
+pub(crate) fn parse_value(feature: &Feature, raw: &str) -> Result<u32> {
     match &feature.feature_type {
         FeatureType::Boolean { .. } => match raw.to_ascii_lowercase().as_str() {
             "true" | "1" | "on" | "enabled" | "yes" => Ok(1),
@@ -236,7 +238,7 @@ pub(crate) fn parse_value(feature: &Feature, raw: &str) -> Result<u8> {
             if let Some((&k, _)) = values.iter().find(|(_, v)| v.eq_ignore_ascii_case(raw)) {
                 return Ok(k);
             }
-            raw.parse::<u8>().map_err(|_| {
+            let parsed: u32 = raw.parse().map_err(|_| {
                 let options: Vec<String> =
                     values.iter().map(|(k, v)| format!("{}={}", k, v)).collect();
                 anyhow!(
@@ -244,10 +246,19 @@ pub(crate) fn parse_value(feature: &Feature, raw: &str) -> Result<u8> {
                     raw,
                     options.join(", ")
                 )
-            })
+            })?;
+            if values.contains_key(&parsed) {
+                return Ok(parsed);
+            }
+            let options: Vec<String> = values.iter().map(|(k, v)| format!("{}={}", k, v)).collect();
+            Err(anyhow!(
+                "invalid value '{}': options are {}",
+                raw,
+                options.join(", ")
+            ))
         }
         FeatureType::Numeric { min, max, .. } => {
-            let v: u8 = raw
+            let v: u32 = raw
                 .parse()
                 .map_err(|_| anyhow!("'{}' is not a valid number", raw))?;
             if v < *min || v > *max {
