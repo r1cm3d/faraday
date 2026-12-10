@@ -29,6 +29,23 @@ Milestones are orthogonal to the historical Phase 1–6 numbering: they are defi
 
 Critical path: **M1 → M2 → M3 → M4**. Hardware access for M4 and M8 is the longest lead item and should be scheduled before M3 finishes.
 
+## Status detail
+
+Checklist-based progress per milestone (ticked scope + exit-criteria items over the total in each milestone file, see each file's checklist for the item-level state). Updated at every milestone exit.
+
+| ID | Milestone | Done so far | Remaining | % done |
+|---|---|---|---|---:|
+| [M1](milestones/M1-verification-harness.md) | Verification harness | Emulator with multi-frame/`0x27`/`0x2E`/sessions/faults/scenarios, fixture replay, 27 CLI integration tests, CI workflow | Nothing — complete | **100%** (Done) |
+| [M2](milestones/M2-asbuilt-correctness.md) | As-built correctness | Width/order-aware field model shared by encoder and decoder, `u32` values, cross-byte fields, checksum hook, catalog validation, property tests 1–32 bits, round trips | Nothing — complete | **100%** (Done) |
+| [M3](milestones/M3-protocol-transport.md) | Protocol and transport hardening | ISO-TP TX flow control (CTS/WAIT/overflow, BS/STmin), configurable padding, extended addressing, 1–4095 property tests; UDS SessionManager (TesterPresent, `0x78` retry, echo checks, teardown); bus selection on every command; J1979 physical addressing, unknown-PID rejection; emulator FC handshake + S3 timeout, lib+bin | Nothing — complete | **100%** (Done) |
+| [M4](milestones/M4-write-safety.md) | Write safety and security access | Preconditions enforced (KOEO, ≥ 12.4 V, no communication DTCs, fail-closed); read-back verification with automatic rollback; dry-run default + `--commit`; full-module snapshots; restore DID whitelist, length checks, fixed module mapping; write rate limiting, BUS ERROR backoff; emulator refusal/rollback knobs; HIL test plan H1–H10 | Real seed/key capture and implementation, hardware validation of access level/key length, HIL rows H1–H2 (successful write reads back identical; induced mismatch rolls back cleanly) | **68%** (In progress — all remaining items need hardware) |
+| [M5](milestones/M5-cli-profiles.md) | CLI completeness and profiles | PSCM/DSM added to `Module::all()` (done early in M3) | `ecu-info`, feature listing, diff, text/JSON/raw output; HVAC in `ModuleArg`; profile single connection, VIN guard, atomic apply, per-feature reporting, batch writes; audit log schema versioning; docs alignment | **6%** (Not started) |
+| [M6](milestones/M6-tui-correctness.md) | TUI correctness | Nothing yet | Adapter `connect()` + bus init, background polling of all tabs, retry/backoff, error propagation; ~7 missing field groups; `?` help overlay, `e` JSONL export, analytics persistence, status-bar metrics; TUI tests incl. emulator-kill | **0%** (Not started) |
+| [M7](milestones/M7-adapter-platform.md) | Adapter and platform breadth | Nothing yet | STN/ELM327 capability probing, generic ELM327 link, unsupported-command fallback, auto-detection; SocketCAN link with loopback test; Bluetooth decision; platform support matrix in `docs/Adapters.md` | **0%** (Not started) |
+| [M8](milestones/M8-data-completeness.md) | Data completeness and validation | Nothing yet | Hardware-validated BCM/IPC/PCM catalogs; APIM/HVAC/DSM/ABS/RCM/PAM/PSCM catalogs with per-module validation records; DTC description catalog; J1979 modes 02/05/06/08 and Mode 09 CalID/CVN | **0%** (Not started — hardware required) |
+| [M9](milestones/M9-release-readiness.md) | Release readiness | Nothing yet | Documentation reconciliation, release artifacts, versioning/changelog, clean-machine install, safety notes, HIL regression checklist, 1.0 criteria and residual-risk list | **0%** (Not started) |
+
+
 ## Rules
 
 - A milestone is done only when its **exit criteria are demonstrated**, not when the code compiles.

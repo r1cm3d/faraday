@@ -26,7 +26,7 @@ Ship the interface the docs promise. Several documented commands and flags do no
 ### Modules
 
 - [ ] Add HVAC to `ModuleArg`
-- [ ] Add PSCM and DSM to `Module::all()`
+- [x] Add PSCM and DSM to `Module::all()`
 
 ### Profiles
 
@@ -60,10 +60,11 @@ Ship the interface the docs promise. Several documented commands and flags do no
 
 | Date | Commit | Evidence |
 |---|---|---|
-| | | |
+| 2026-12-10 | `8c52120ea47f` | `Module::all()` includes `Pscm` and `Dsm` (landed early with M3 so `Module::from_request_id` covers every module); bus-selection tests exercise PSCM (HS-CAN) and DSM (MS-CAN) mappings. |
 
 ## Changelog
 
 | Date | Change |
 |---|---|
 | 2026-12-04 | Created |
+| 2026-12-10 | PSCM/DSM `Module::all()` item ticked — completed early in M3. |
