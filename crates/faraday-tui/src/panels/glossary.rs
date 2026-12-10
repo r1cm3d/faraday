@@ -450,3 +450,9 @@ impl GlossaryPanel {
         "up/down or j/k: scroll glossary"
     }
 }
+
+impl Default for GlossaryPanel {
+    fn default() -> Self {
+        Self::new()
+    }
+}

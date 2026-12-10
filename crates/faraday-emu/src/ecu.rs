@@ -631,9 +631,27 @@ impl SimulatedEcu {
                 let raw = (slip * 10.0) as u16;
                 vec![(raw >> 8) as u8, (raw & 0xFF) as u8]
             }
+            0xDD04 => {
+                let pressure = self.state.jitter(520.0, 40.0).clamp(0.0, 2000.0);
+                let raw = pressure as u16;
+                vec![(raw >> 8) as u8, (raw & 0xFF) as u8]
+            }
+            0xDD05 => vec![0b00_1011],
+            0x4001 => self.supply_voltage(),
             0xF101 => vec![0x01],
+            0xF194 => b"KR3T-14C204-AB".to_vec(),
             _ => vec![0x00; 4],
         }
+    }
+
+    /// Per-module supply voltage on the shared 0x4001 DID.
+    fn supply_voltage(&mut self) -> Vec<u8> {
+        let v = self
+            .state
+            .jitter(self.config.voltage, 0.2)
+            .clamp(0.0, 65.535);
+        let raw = (v * 1000.0) as u16;
+        vec![(raw >> 8) as u8, (raw & 0xFF) as u8]
     }
 
     fn did_abs(&mut self, did: u16) -> Vec<u8> {
@@ -659,7 +677,9 @@ impl SimulatedEcu {
                     (lat_raw & 0xFF) as u8,
                 ]
             }
+            0x4001 => self.supply_voltage(),
             0xF101 => vec![0x01],
+            0xF194 => b"GU5T-2C405-AD".to_vec(),
             _ => vec![0x00; 4],
         }
     }
@@ -668,7 +688,13 @@ impl SimulatedEcu {
         match did {
             0xD001 => vec![0xFF],
             0xD002 => vec![0x01],
+            0x4001 => {
+                let v = 14.05;
+                let raw = (v * 1000.0) as u16;
+                vec![(raw >> 8) as u8, (raw & 0xFF) as u8]
+            }
             0xF101 => vec![0x01],
+            0xF194 => b"HS7T-14B321-BA".to_vec(),
             _ => vec![0x00; 4],
         }
     }
@@ -687,8 +713,17 @@ impl SimulatedEcu {
                 let duty = self.state.jitter(70.0, 5.0).clamp(0.0, 100.0);
                 vec![(duty * 255.0 / 100.0) as u8]
             }
+            0x4003 => {
+                let circuits = self.state.rng.gen_bool(0.02);
+                if circuits {
+                    vec![0b1011_1111]
+                } else {
+                    vec![0b1111_1111]
+                }
+            }
             0x4010 => vec![0x00],
             0xF101 => vec![0x01],
+            0xF194 => b"JX7T-14C204-AC".to_vec(),
             _ => vec![0x00; 4],
         }
     }
@@ -698,7 +733,13 @@ impl SimulatedEcu {
             0x0101 => vec![0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00],
             0x0102 => vec![0x80, 0x00, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00],
             0x0401 => vec![0x08],
+            0x4001 => {
+                let v = 13.9;
+                let raw = (v * 1000.0) as u16;
+                vec![(raw >> 8) as u8, (raw & 0xFF) as u8]
+            }
             0xF101 => vec![0x01],
+            0xF194 => b"GS7T-14C026-AG".to_vec(),
             _ => vec![0x00; 4],
         }
     }
@@ -713,8 +754,14 @@ impl SimulatedEcu {
                 let rssi = self.state.jitter(-68.0, 4.0).clamp(-120.0, 0.0);
                 vec![rssi as i8 as u8]
             }
+            0xA003 => {
+                let devices: u8 = self.state.rng.gen_range(0..=3);
+                vec![devices]
+            }
             0xA010 => b"3.4.19200\0".to_vec(),
+            0x4001 => self.supply_voltage(),
             0xF101 => vec![0x01],
+            0xF194 => b"LU5T-14G371-CL".to_vec(),
             _ => vec![0x00; 4],
         }
     }
@@ -730,7 +777,14 @@ impl SimulatedEcu {
                 }
                 data
             }
+            0xE002 => vec![0x01],
+            0xE003 => {
+                let confidence = self.state.jitter(85.0, 8.0).clamp(0.0, 100.0);
+                vec![(confidence * 255.0 / 100.0) as u8]
+            }
+            0x4001 => self.supply_voltage(),
             0xF101 => vec![0x01],
+            0xF194 => b"KU5T-14C026-BC".to_vec(),
             _ => vec![0x00; 4],
         }
     }
@@ -761,7 +815,13 @@ impl SimulatedEcu {
                     (compressor * 255.0 / 100.0) as u8,
                 ]
             }
+            0xB003 => {
+                let blower = self.state.jitter(45.0, 10.0).clamp(0.0, 100.0);
+                vec![(blower * 255.0 / 100.0) as u8]
+            }
+            0x4001 => self.supply_voltage(),
             0xF101 => vec![0x01],
+            0xF194 => b"CU5T-14C658-AA".to_vec(),
             _ => vec![0x00; 4],
         }
     }

@@ -1,5 +1,5 @@
 //! Parking aid module ultrasonic sensor panel.
-use super::{fmt_dist_cm, sensor_opt, u16_be};
+use super::{fmt_dist_cm, pwm_to_percent, sensor_opt, u16_be};
 use faraday_core::{commands::CommandExecutor, transport::IsoTpTransport, Module};
 use ratatui::{
     backend::Backend,
@@ -20,6 +20,10 @@ pub struct AdasData {
     pub sensors_front: [Option<u16>; 4],
     /// Rear sensor distances in cm (RL, RC-L, RC-R, RR); `None` = absent/out-of-range.
     pub sensors_rear: [Option<u16>; 4],
+    /// Backup camera status: 0 = off, 1 = active, 2 = fault (DID 0xE002).
+    pub camera_status: Option<u8>,
+    /// Object detection confidence as a percentage (DID 0xE003, PWM-scaled).
+    pub detection_confidence: Option<f64>,
 }
 
 /// Live parking aid module (PAM) ultrasonic sensor panel.
@@ -61,6 +65,22 @@ impl AdasPanel {
         } else {
             d.sensors_front = [None; 4];
             d.sensors_rear = [None; 4];
+        }
+
+        if let Ok(raw) = executor.read_asbuilt_block(Module::Pam, 0xE002).await {
+            if !raw.is_empty() {
+                d.camera_status = Some(raw[0]);
+            }
+        } else {
+            d.camera_status = None;
+        }
+
+        if let Ok(raw) = executor.read_asbuilt_block(Module::Pam, 0xE003).await {
+            if !raw.is_empty() {
+                d.detection_confidence = Some(pwm_to_percent(raw[0]));
+            }
+        } else {
+            d.detection_confidence = None;
         }
 
         self.last_updated = Some(Instant::now());
@@ -120,5 +140,11 @@ impl AdasPanel {
     /// Return the context-sensitive help string for this panel.
     pub fn help_text(&self) -> &str {
         "ADAS: 8 ultrasonic sensors (front/rear), backup camera status"
+    }
+}
+
+impl Default for AdasPanel {
+    fn default() -> Self {
+        Self::new()
     }
 }

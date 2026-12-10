@@ -88,6 +88,22 @@ impl TransmissionPanel {
             d.tc_slip = None;
         }
 
+        if let Ok(raw) = executor.read_asbuilt_block(Module::Tcm, 0xDD04).await {
+            if raw.len() >= 2 {
+                d.line_pressure = Some(u16_be(raw[0], raw[1]) as f64);
+            }
+        } else {
+            d.line_pressure = None;
+        }
+
+        if let Ok(raw) = executor.read_asbuilt_block(Module::Tcm, 0xDD05).await {
+            if !raw.is_empty() {
+                for (i, slot) in d.solenoids.iter_mut().enumerate() {
+                    *slot = Some((raw[0] >> i) & 1 == 1);
+                }
+            }
+        }
+
         self.last_updated = Some(Instant::now());
     }
 
@@ -177,5 +193,11 @@ impl TransmissionPanel {
     /// Return the context-sensitive help string for this panel.
     pub fn help_text(&self) -> &str {
         "Transmission: Fluid Temp · Gear · TC Slip · Line Pressure · Solenoids"
+    }
+}
+
+impl Default for TransmissionPanel {
+    fn default() -> Self {
+        Self::new()
     }
 }

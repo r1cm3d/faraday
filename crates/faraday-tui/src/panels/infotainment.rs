@@ -81,6 +81,14 @@ impl InfotainmentPanel {
             d.software_version = None;
         }
 
+        if let Ok(raw) = executor.read_asbuilt_block(Module::Apim, 0xA003).await {
+            if !raw.is_empty() {
+                d.bt_device_count = Some(raw[0]);
+            }
+        } else {
+            d.bt_device_count = None;
+        }
+
         self.last_updated = Some(Instant::now());
     }
 
@@ -182,5 +190,11 @@ impl InfotainmentPanel {
     /// Return the context-sensitive help string for this panel.
     pub fn help_text(&self) -> &str {
         "Infotainment: GPS · Cellular Signal · Bluetooth · APIM Software Version"
+    }
+}
+
+impl Default for InfotainmentPanel {
+    fn default() -> Self {
+        Self::new()
     }
 }

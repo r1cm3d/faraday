@@ -235,3 +235,9 @@ impl SafetyPanel {
         "Safety: Wheel Speeds · Yaw Rate · Lateral Accel · Seatbelts · Airbag Squib · TPMS Front/Rear"
     }
 }
+
+impl Default for SafetyPanel {
+    fn default() -> Self {
+        Self::new()
+    }
+}

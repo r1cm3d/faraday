@@ -20,6 +20,10 @@ pub struct BodyData {
     pub alternator_duty: Option<f64>,
     /// Door-ajar bitmask: bit N = door N open (DID 0x4010).
     pub door_ajar: Option<u8>,
+    /// Lighting circuit health bitmask: bit N set = circuit N healthy (DID 0x4003).
+    pub lighting_circuits: Option<u8>,
+    /// HVAC blower duty cycle as a percentage (HVAC DID 0xB003, PWM-scaled).
+    pub hvac_blower: Option<f64>,
 }
 
 /// Live body control module diagnostic panel.
@@ -69,6 +73,22 @@ impl BodyPanel {
             }
         } else {
             d.door_ajar = None;
+        }
+
+        if let Ok(raw) = executor.read_asbuilt_block(Module::Bcm, 0x4003).await {
+            if !raw.is_empty() {
+                d.lighting_circuits = Some(raw[0]);
+            }
+        } else {
+            d.lighting_circuits = None;
+        }
+
+        if let Ok(raw) = executor.read_asbuilt_block(Module::Hvac, 0xB003).await {
+            if !raw.is_empty() {
+                d.hvac_blower = Some(pwm_to_percent(raw[0]));
+            }
+        } else {
+            d.hvac_blower = None;
         }
 
         self.last_updated = Some(Instant::now());
@@ -142,5 +162,11 @@ impl BodyPanel {
     /// Return the context-sensitive help string for this panel.
     pub fn help_text(&self) -> &str {
         "Body: Battery Voltage · Alternator · Door Ajar · Window Motors · Lighting"
+    }
+}
+
+impl Default for BodyPanel {
+    fn default() -> Self {
+        Self::new()
     }
 }

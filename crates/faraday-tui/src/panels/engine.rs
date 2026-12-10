@@ -152,6 +152,14 @@ impl EnginePanel {
             }
         }
 
+        if let Ok(values) = executor.read_fuel_data().await {
+            for v in &values {
+                if v.pid == Pid::MAF_RATE {
+                    snap.maf_rate = v.interpreted_value;
+                }
+            }
+        }
+
         if let Ok(values) = executor.read_powertrain_data().await {
             for v in &values {
                 match v.pid {
@@ -340,5 +348,11 @@ impl EnginePanel {
     /// Return the most recently read battery voltage, or `None` if not yet available.
     pub fn battery_voltage(&self) -> Option<f64> {
         self.latest.battery_voltage
+    }
+}
+
+impl Default for EnginePanel {
+    fn default() -> Self {
+        Self::new()
     }
 }

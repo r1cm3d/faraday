@@ -1,16 +1,15 @@
 //! Entry point: CLI argument parsing, terminal setup, and main event loop.
-mod app;
-mod panels;
-mod ui;
-mod widgets;
 
 use anyhow::Result;
-use app::ActiveTab;
 use clap::Parser;
 use crossterm::{
     event::{self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode},
     execute,
     terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen},
+};
+use faraday_tui::{
+    app::{self, ActiveTab},
+    ui,
 };
 use ratatui::{
     backend::{Backend, CrosstermBackend},
@@ -89,7 +88,12 @@ async fn run_tui(args: Args) -> Result<()> {
 
 const TICK_RATE_MS: u64 = 100;
 
-async fn run_app<B: Backend>(terminal: &mut Terminal<B>, mut app: app::App) -> Result<()> {
+async fn run_app<B: Backend>(
+    terminal: &mut Terminal<B>,
+    mut app: app::App<
+        faraday_core::transport::isotp::IsoTp<faraday_core::link::vlinker::VLinkerFs>,
+    >,
+) -> Result<()> {
     let mut last_tick = Instant::now();
     let tick_rate = Duration::from_millis(TICK_RATE_MS);
 
@@ -104,6 +108,11 @@ async fn run_app<B: Backend>(terminal: &mut Terminal<B>, mut app: app::App) -> R
                     KeyCode::Char('q') | KeyCode::Esc => return Ok(()),
                     KeyCode::Char('r') => app.reset_data(),
                     KeyCode::Char('p') => app.toggle_pause(),
+                    KeyCode::Char('?') => app.toggle_help(),
+                    KeyCode::Char('e') => {
+                        let toast = export_panels(&app);
+                        app.toast = Some(toast);
+                    }
                     KeyCode::Left => app.prev_tab(),
                     KeyCode::Right => app.next_tab(),
                     KeyCode::Char('1') => app.goto_tab(ActiveTab::Engine),
@@ -132,6 +141,40 @@ async fn run_app<B: Backend>(terminal: &mut Terminal<B>, mut app: app::App) -> R
             last_tick = Instant::now();
         }
     }
+}
+
+/// Writes every panel's current state as JSONL and returns a status toast message.
+fn export_panels<T: faraday_core::transport::IsoTpTransport>(app: &app::App<T>) -> String {
+    let lines = app.export_jsonl_lines();
+    let stamp = chrono::Utc::now().format("%Y%m%dT%H%M%SZ");
+    let dir = export_dir();
+    let path = dir.join(format!("tui-export-{stamp}.jsonl"));
+
+    match std::fs::create_dir_all(&dir).and_then(|_| {
+        use std::io::Write;
+        let mut file = std::fs::File::create(&path)?;
+        for line in &lines {
+            writeln!(file, "{}", line)?;
+        }
+        Ok(())
+    }) {
+        Ok(()) => format!("Exported {} records to {}", lines.len(), path.display()),
+        Err(e) => format!("Export failed: {}", e),
+    }
+}
+
+fn export_dir() -> std::path::PathBuf {
+    std::env::var("XDG_DATA_HOME")
+        .ok()
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            std::env::var("HOME")
+                .ok()
+                .map(|h| std::path::PathBuf::from(h).join(".local").join("share"))
+        })
+        .unwrap_or_else(|| std::path::PathBuf::from("."))
+        .join("faraday")
+        .join("exports")
 }
 
 fn setup_logging(verbose: u8) -> Result<()> {

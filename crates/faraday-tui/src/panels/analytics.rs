@@ -183,3 +183,9 @@ impl AnalyticsPanel {
         "Analytics: RPM histogram · Speed distribution · Fuel consumed · Brake/Accel events"
     }
 }
+
+impl Default for AnalyticsPanel {
+    fn default() -> Self {
+        Self::new()
+    }
+}

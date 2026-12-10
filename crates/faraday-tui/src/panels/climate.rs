@@ -83,6 +83,14 @@ impl ClimatePanel {
             d.compressor_load = None;
         }
 
+        if let Ok(raw) = executor.read_asbuilt_block(Module::Hvac, 0xB003).await {
+            if !raw.is_empty() {
+                d.blower_speed = Some(pwm_to_percent(raw[0]));
+            }
+        } else {
+            d.blower_speed = None;
+        }
+
         self.last_updated = Some(Instant::now());
     }
 
@@ -173,5 +181,11 @@ impl ClimatePanel {
     /// Return the context-sensitive help string for this panel.
     pub fn help_text(&self) -> &str {
         "Climate: Cabin Temps · Blend Doors · Evap Temp · Refrigerant Pressure"
+    }
+}
+
+impl Default for ClimatePanel {
+    fn default() -> Self {
+        Self::new()
     }
 }
