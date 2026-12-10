@@ -52,7 +52,10 @@ impl SocketCanLink {
     }
 
     fn open_socket(&mut self) -> Result<()> {
-        let if_index = unsafe { libc::if_nametoindex(self.interface.as_ptr() as *const _) };
+        let c_interface = std::ffi::CString::new(self.interface.clone()).map_err(|_| {
+            Error::unsupported(format!("invalid CAN interface name '{}'", self.interface))
+        })?;
+        let if_index = unsafe { libc::if_nametoindex(c_interface.as_ptr()) };
         if if_index == 0 {
             return Err(Error::unsupported(format!(
                 "CAN interface '{}' does not exist; create it with `ip link add dev {} type vcan` (requires root) or use an existing SocketCAN interface",
