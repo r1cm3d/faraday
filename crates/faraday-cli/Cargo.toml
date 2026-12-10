@@ -37,7 +37,6 @@ tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 
 # Utilities
-uuid = { workspace = true }
 hex = { workspace = true }
 chrono = { workspace = true }
 

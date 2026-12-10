@@ -24,7 +24,6 @@ serialport = { workspace = true }
 tokio-serial = "5.4"
 
 # Parsing
-nom = { workspace = true }
 
 # Logging
 tracing = { workspace = true }

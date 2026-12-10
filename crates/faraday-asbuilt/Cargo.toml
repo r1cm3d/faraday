@@ -18,7 +18,6 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 
 # Utilities
-hex = { workspace = true }
 
 [dev-dependencies]
 # Testing

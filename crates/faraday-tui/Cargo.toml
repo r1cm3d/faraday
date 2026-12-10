@@ -35,4 +35,3 @@ tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 
 # Utilities
-uuid = { workspace = true }
