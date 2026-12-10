@@ -13,8 +13,9 @@ The biggest issues are:
 1. The catalog's bit positions and any block checksums are unvalidated community guesses; the encoding machinery is correct since M2 but the data it applies is not hardware-confirmed.
 2. The Ford seed-to-key algorithm is a placeholder and the write path has never been validated on hardware.
 3. Write-safety preconditions, read-back verification, and full-module snapshots are not implemented.
-4. Transport hardening is incomplete: TX flow control, TesterPresent keepalive, `0x78` retry, and per-command CAN-bus selection.
-5. The TUI never initializes the adapter, only polls the active tab, and several advertised fields are never populated.
+4. The TUI never initializes the adapter, only polls the active tab, and several advertised fields are never populated.
+
+Transport hardening (TX flow control, TesterPresent keepalive, `0x78` retry, per-command CAN-bus selection) was closed in M3 (`ab7a78d`).
 
 ---
 
@@ -22,13 +23,13 @@ The biggest issues are:
 
 | Phase / claim | Actual state |
 |---|---|
-| **Phase 1 - read-only OBD-II** | Basic `read-dtc`, `clear-dtc`, `live`, `vin` work. Missing Mode 02/05/06/08, Mode 09 CalID/CVN, DTC catalog descriptions, multi-ECU response handling, and CAN-bus initialization for J1979 commands. |
-| **Phase 2 - UDS basics, full ISO-TP** | Basic `0x10`, `0x22`, `0x27`, `0x2E`, `0x3E` exist. Tester Present is a no-op stub (`crates/faraday-core/src/protocol/uds.rs:300-304`). No `0x78` response-pending retry. `read-did` and `session` do not switch CAN buses. |
-| **Phase 3 - MS-CAN + as-built reads** | Only BCM, IPC, and PCM have tiny placeholder catalogs. No diff output, no raw/structured format choice. Most DIDs are unvalidated. |
+| **Phase 1 - read-only OBD-II** | Basic `read-dtc`, `clear-dtc`, `live`, `vin` work with physical addressing and per-command bus selection (M3). Missing Mode 02/05/06/08, Mode 09 CalID/CVN, and DTC catalog descriptions. |
+| **Phase 2 - UDS basics, full ISO-TP** | Implemented and emulator-tested (M3): sub-function echo validation, TesterPresent keepalive via `SessionManager`, `0x78` retry with bounded attempts and backoff, ISO-TP TX flow control (CTS/WAIT/overflow, BS/STmin), configurable padding, extended addressing, 1–4095-byte property tests, and CAN-bus selection on every UDS/J1979 command. |
+| **Phase 3 - MS-CAN + as-built reads** | Only BCM, IPC, and PCM have tiny placeholder catalogs. No diff output, no raw/structured format choice. Most DIDs are unvalidated. Bus switching now happens on every command path (M3). |
 | **Phase 4 - Security Access + write** | Write path exists; multi-bit encoding is correct since M2. Still unresolved: the seed-to-key algorithm is an unvalidated XOR placeholder; no voltage/KOEO/precondition checks; no write read-back; restore trusts snapshot DIDs. |
 | **Phase 5 - YAML profiles** | `profile apply` exists, but reconnects the adapter for every feature, never checks the profile VIN against the vehicle, and has no rollback/atomicity. Multi-bit values now encode correctly. |
 | **Phase 6 - comprehensive TUI** | 10 tabs render, but only the active tab is polled; adapter `connect()` is never called; many advertised fields are never written; export, help overlay, and analytics persistence are missing. |
-| **`faraday-emu` exercises the complete stack** | True for reads, writes, sessions, security access, and fault injection. It reassembles multi-frame requests, implements `0x27`/`0x2E`, and backs 20 CLI integration tests. |
+| **`faraday-emu` exercises the complete stack** | True for reads, writes, sessions, security access, and fault injection. It reassembles multi-frame requests, implements `0x27`/`0x2E`, and backs 20 CLI integration tests. Since M3 it also performs the FC handshake in both directions and expires sessions after the S3 timeout; the lib target lets tests drive it in process. |
 
 ---
 
@@ -48,13 +49,12 @@ The biggest issues are:
 
 ### 2. Protocol and Transport
 
-- **Tester Present is a stub.** Extended sessions cannot be kept alive for long reads/writes.
-- **ISO-TP transmit ignores ECU flow control.** `send_multi_frame` blindly sends all consecutive frames (`crates/faraday-core/src/transport/isotp.rs:104-133`) without waiting for `FC.CTS`, honoring block size, or handling `FC.WAIT`/overflow.
-- **Hard-coded padding `0x55`** and no validation of frame length or extended addressing.
-- **No 1-4095-byte ISO-TP property test.** Only single-frame 1-7-byte and one 13-byte receive case are tested.
-- **J1979 gaps:** no Modes 02/05/06/08, no Mode 09 CalID/CVN, no multi-ECU responses, and unknown PIDs default to a 1-byte length (`j1979.rs:449-484`), which can misparse responses. DTC descriptions are generic (`DTC P0300` has no meaning).
-- **UDS gaps:** no `0x19` ReadDTCInformation, no `0x78` wait/retry, no sub-function echo validation, no session teardown, no request length limits.
-- **CAN bus is not selected before UDS CLI commands.** `read-did`, `session`, and `read_vin_uds` never call `set_can_bus`; only `read_asbuilt_block` / `write_asbuilt_block` do. MS-CAN targets like BCM/IPC/APIM/HVAC/PAM will fail unless a previous command happened to select the right bus.
+M3 (`ab7a78d`) closed most of this section. Remaining items are listed below it.
+
+- **Closed in M3.** TX flow control (CTS/WAIT/overflow, BS/STmin), configurable padding, frame-length and extended-address validation, 1–4095-byte property tests, TesterPresent keepalive with `SessionManager`, `0x78` retry with bounded attempts and backoff, sub-function echo validation, session teardown, request length limits, bus selection on every UDS/J1979 command, J1979 physical addressing with multi-ECU frame filtering, and unknown-PID rejection. The emulator performs the FC handshake both ways and expires sessions after S3.
+- **J1979 gaps remain:** no Modes 02/05/06/08, no Mode 09 CalID/CVN, and DTC descriptions are generic (`DTC P0300` has no meaning).
+- **UDS gap remains:** no `0x19` ReadDTCInformation.
+- **Keepalive is operation-driven, not a background task.** TesterPresent is sent by the session manager between operations (and after the S3 timeout re-enters the session), not by a free-running tokio task. Long single UDS operations that block longer than S3 internally are still covered by the `0x78` extended timeout, but a genuinely asynchronous keepalive task remains future work if a use case appears.
 
 ### 3. As-Built Catalog and Data
 
@@ -136,18 +136,19 @@ The biggest issues are:
    - Read-back verification after every write.
    - Whitelist restore DIDs against the catalog.
    - Add rate limiting and BUS ERROR backoff.
-4. **Fix session management.**
-   - Implement Tester Present keepalive (likely a session manager rather than the current no-op stub).
-   - Add `0x78` response-pending handling.
-   - Select the correct CAN bus in every UDS command path.
+4. ~~**Fix session management.**~~ Done in M3 (`ab7a78d`):
+   - TesterPresent keepalive and S3 re-entry via `SessionManager` (operation-driven).
+   - `0x78` response-pending handling with bounded retries and backoff.
+   - Correct CAN bus selected in every UDS/J1979 command path.
 
 ### P1 - Testability
 
-5. **Extend `faraday-emu` in lockstep with transport hardening:**
-   - Flow-control handling and block size.
-   - TesterPresent keepalive and `0x78` response-pending sequences.
-6. **Keep the CLI integration suite current** as commands and transport behavior change (20 emulator-driven tests today).
-7. **Add the missing ISO-TP property tests** for payloads 1-4095 bytes and flow-control edge cases.
+5. ~~**Extend `faraday-emu` in lockstep with transport hardening.**~~ Done in M3 (`ab7a78d`):
+   - Flow-control handling and block size in both directions.
+   - TesterPresent keepalive and S3 session timeout, driven by PTY-loop ticks or synthetic `tick()`.
+   - Lib+bin split so `tests/session_keepalive.rs` can drive the full stack in process.
+6. **Keep the CLI integration suite current** as commands and transport behavior change (20 emulator-driven tests today, all passing against the hardened FC handshake).
+7. ~~**Add the missing ISO-TP property tests** for payloads 1-4095 bytes and flow-control edge cases.~~ Done in M3 (`ab7a78d`): SF 1–7 bytes assert no FC, MF 8–4095 round-trip, plus CTS/WAIT/overflow, BS/STmin, and block-boundary FC tests.
 
 ### P2 - Data and Feature Completeness
 

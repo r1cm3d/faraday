@@ -29,18 +29,18 @@ The honest headline is **Done**. “Built” is useful context for how much work
 
 | Workstream | Weight | Built | Done | Main remaining work |
 |---|---:|---:|---:|---|
-| J1979 / OBD-II | 12% | 75% | 60% | Modes 02/05/06/08, Mode 09 CalID/CVN, DTC descriptions, multi-ECU responses, CAN-bus init |
-| UDS services | 12% | 75% | 40% | TesterPresent keepalive, `0x78` retry, bus selection, `0x19`, hardware validation |
-| ISO-TP transport | 10% | 70% | 45% | TX flow-control handling, WAIT/overflow, 1–4095-byte property tests, extended addressing |
-| Link / adapters / CAN switching | 8% | 55% | 25% | Generic ELM327, SocketCAN/BT, real STN validation, bus init on every command |
+| J1979 / OBD-II | 12% | 85% | 75% | Modes 02/05/06/08, Mode 09 CalID/CVN, DTC descriptions |
+| UDS services | 12% | 90% | 75% | `0x19`, hardware validation of keepalive/`0x78` timings |
+| ISO-TP transport | 10% | 95% | 85% | Hardware validation of BS/STmin timings and padding on a real adapter |
+| Link / adapters / CAN switching | 8% | 65% | 40% | Generic ELM327, SocketCAN/BT, real STN validation |
 | As-built model and catalog | 12% | 85% | 70% | Bit positions and checksums need hardware validation; diff/raw output (M5) |
 | Write safety and security access | 15% | 50% | 20% | Real seed/key, KOEO/voltage checks, full snapshots, read-back verification, rollback, restore whitelist |
 | CLI and profiles | 8% | 80% | 60% | VIN guard, atomic apply, HVAC/`ecu-info`/output formats |
 | TUI diagnostics | 8% | 65% | 35% | Adapter connect, background polling, missing fields, export/help/persistence, error propagation, tests |
-| Emulator | 5% | 100% | 100% | Complete: multi-frame requests, `0x27`/`0x2E`, session/security state, fault injection, configurable scenarios |
-| Tests / CI / hardware validation | 6% | 75% | 60% | TUI tests and HIL validation |
+| Emulator | 5% | 100% | 100% | Complete: multi-frame with FC handshake, `0x27`/`0x2E`, session/security state with S3 timeout, fault injection, configurable scenarios |
+| Tests / CI / hardware validation | 6% | 80% | 65% | TUI tests and HIL validation |
 | Docs and packaging | 4% | 75% | 45% | Align docs with actual CLI, correct phase claims, release packaging |
-| **Total** | **100%** | **71%** | **48%** | |
+| **Total** | **100%** | **78%** | **59%** | |
 
 ### Summary
 
@@ -188,21 +188,21 @@ Configuration writes should only occur with:
 ### Phase 1: Read-only HS-CAN (standard OBD-II) 🟡
 CLI commands: `read-dtc`, `clear-dtc`, `live <pids>`, `vin`
 - **Status:** Working core, partial coverage
-- **Done:** `read-dtc`, `clear-dtc`, `live`, `vin` against the emulator
-- **Missing:** Modes 02/05/06/08, Mode 09 CalID/CVN, DTC descriptions, multi-ECU responses, CAN-bus init for J1979
+- **Done:** `read-dtc`, `clear-dtc`, `live`, `vin` against the emulator; physical addressing per module, CAN-bus init on every command, unknown-PID rejection, multi-ECU frame filtering (M3)
+- **Missing:** Modes 02/05/06/08, Mode 09 CalID/CVN, DTC descriptions
 
-### Phase 2: UDS basics, full ISO-TP 🟠
+### Phase 2: UDS basics, full ISO-TP ✅
 CLI commands: `read-did --module <module> <did>`, `session --module <module> extended`
-- **Status:** Services implemented, validation incomplete
-- **Done:** `0x10`, `0x22`, `0x27`, `0x2E`, `0x3E` paths exist; basic ISO-TP reassembly works
-- **Missing:** Real TesterPresent keepalive, `0x78` response-pending retry, CAN-bus selection for all UDS commands, TX flow control, property tests
+- **Status:** Implemented and emulator-tested (M3)
+- **Done:** `0x10`, `0x22`, `0x27`, `0x2E`, `0x3E` with sub-function echo validation; TesterPresent keepalive and S3 session teardown via `SessionManager`; `0x78` retry with bounded attempts and backoff; ISO-TP TX flow control (CTS/WAIT/overflow, BS/STmin), configurable padding, extended addressing, 1–4095-byte property tests; CAN-bus selection on every UDS/J1979 command
+- **Missing:** `0x19` ReadDTCInformation (M8), hardware validation of timings
 
 ### Phase 3: MS-CAN + as-built reads 🟠
 CLI commands: `asbuilt dump --module <module>`, `asbuilt show --module <module> --feature <feature>`
 - **Status:** Structure and reads work; catalog is placeholder data
 - **Core library:** 🟡 `faraday-asbuilt` decodes 3 modules with small placeholder catalogs
 - **CLI commands:** ✅ `asbuilt dump` and `asbuilt show` implemented
-- **MS-CAN support:** 🟡 Bus switching exists in as-built paths only; other UDS commands do not select a bus
+- **MS-CAN support:** ✅ Every UDS and J1979 command path selects the module's bus (M3)
 - **Missing:** Hardware-validated DIDs and bit positions, APIM/HVAC/DSM/ABS/RCM/PAM/PSCM catalogs, checksum algorithm confirmation, diff/raw output
 
 ### Phase 4: Security Access + Write 🟠

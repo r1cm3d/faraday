@@ -130,7 +130,7 @@ faraday/                    # Workspace root
 ### 3.4 Design Principles
 
 - **Transport-agnostic protocol.** The protocol layer (J1979/UDS) takes an `IsoTpTransport` trait and knows nothing about ELM327 or SocketCAN. Enables mock-based testing and migration to SocketCAN without rewriting the protocol.
-- **Async-first.** `tokio::io::AsyncRead/Write` for serial. Tester Present runs in the background as a separate task.
+- **Async-first.** `tokio::io::AsyncRead/Write` for serial. Tester Present is sent by the `SessionManager` between operations (since M3) rather than by a free-running background task.
 - **Errors are data.** `thiserror` in the library, `anyhow` in the CLI. UDS NRCs (Negative Response Codes) are first-class types, not strings.
 - **No `unwrap` in production code.** Only in tests and on invariants proven by construction.
 - **Zero-copy where it makes sense.** ISO-TP frame parsing uses slices, not Vec.
@@ -160,9 +160,9 @@ faraday/                    # Workspace root
 **Scope:** speak UDS to any HS-CAN module and read arbitrary DIDs.
 
 **Deliverables:**
-- Full multi-frame ISO-TP (First Frame, Consecutive Frames, Flow Control).
+- Full multi-frame ISO-TP (First Frame, Consecutive Frames, Flow Control), with TX flow-control handling (BS/STmin, WAIT, overflow) as of M3.
 - UDS services implemented: 10 (DiagnosticSessionControl), 22 (ReadDataByIdentifier), 3E (TesterPresent).
-- Background TesterPresent task every 2s while extended session is active.
+- TesterPresent keepalive every 2s while an extended session is active, plus S3-timeout re-entry and teardown (M3 `SessionManager`).
 - NRC (negative response code) parser.
 - CLI: `faraday read-did --module pcm 0xF190`, `faraday session --module pcm extended`.
 

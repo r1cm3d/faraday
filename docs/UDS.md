@@ -64,16 +64,15 @@ faraday session --module pcm extended
 ### Session Management
 
 #### Automatic TesterPresent
-When in extended session, Faraday automatically sends TesterPresent (0x3E) every 2 seconds to prevent session timeout:
+When in extended session, Faraday's `SessionManager` keeps the session alive: every operation
+refreshes the activity timestamp, a TesterPresent (0x3E) is sent at most every 2 seconds, and
+if the S3 timer (5 s) has already expired the manager re-enters the session automatically.
+Keepalive is operation-driven (sent between commands) rather than by a free-running task:
 
 ```rust
-// Background task keeps session alive
-tokio::spawn(async move {
-    loop {
-        tokio::time::sleep(Duration::from_secs(2)).await;
-        transport.send_tester_present().await?;
-    }
-});
+// SessionManager invoked by every CommandExecutor operation
+manager.maintain(&mut transport).await?;
+// -> sends 0x3E 00 when >= 2 s elapsed, or re-enters 0x10 after >= 5 s
 ```
 
 ## Security Access (Service 0x27)
@@ -122,7 +121,7 @@ UDS defines standardized error codes for failed requests:
 | `0x36` | Exceeded Number Of Attempts | Too many failed attempts | Security lockout |
 | `0x37` | Required Time Delay Not Expired | Must wait before retry | Cooldown period |
 | `0x72` | General Programming Failure | Programming operation failed | Write error |
-| `0x78` | Request Correctly Received But Response Pending | Long operation in progress | Wait for completion |
+| `0x78` | Request Correctly Received But Response Pending | Long operation in progress | Wait for completion (auto-retried up to 10 times with 5 s extended timeout since M3) |
 
 ### Error Handling in Faraday
 

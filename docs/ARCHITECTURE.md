@@ -268,9 +268,10 @@ sequenceDiagram
     participant ECU as PCM (0x7E8)
 
     CLI->>CE: read_dtcs(Module::Pcm, DtcKind::Stored)
-    CE->>J: read_stored_dtcs(response_id=0x7E8)
-    J->>IT: request_response(0x7DF, 0x7E8, [0x03])
-    IT->>VL: send_frame(STPX H:7DF,0,[03])
+    CE->>CE: select_bus(Pcm) -> HS-CAN
+    CE->>J: read_stored_dtcs(request_id=0x7E0, response_id=0x7E8)
+    J->>IT: request_response(0x7E0, 0x7E8, [0x03])
+    IT->>VL: send_frame(STPX H:7E0,0,[03])
     VL-->>IT: CanFrame { id: 0x7E8, data: [...] }
     IT-->>J: Vec<u8> (reassembled payload)
     J-->>CE: Vec<Dtc>
@@ -428,7 +429,7 @@ graph TD
 | `async-trait` | `LinkLayer`, `IsoTpTransport` | Required for async methods in traits |
 | `tokio::time::timeout` | `IsoTp::receive()` | Per-frame timeout (default 1000 ms) |
 | `tokio::time::sleep(10ms)` | `VLinkerFs::receive_frame()` | Polling sleep — not fully async; see [ADR-006](adr/ADR-006-async-serial.md) |
-| `JoinHandle<()>` | `Uds::tester_present_task` | Background TesterPresent keepalive, aborted on `Drop` |
+| `JoinHandle<()>` | `Uds::tester_present_task` | *Removed in M3* — replaced by `SessionManager` keepalive invoked between operations |
 | `Arc<Mutex<T>>` | Test mocks only | Never in production code |
 
 ### Safety Gates for Write Operations
@@ -494,7 +495,7 @@ graph TD
 | R5 | `nom` listed as workspace dependency but unused in current sources | LOW | Dead dependency — safe to remove from `faraday-core/Cargo.toml` |
 | R6 | `faraday-tui` does not depend on `faraday-asbuilt` | LOW | As-built display/configuration impossible in TUI without adding the dependency |
 | R7 | `tokio::time::sleep(10ms)` polling in `VLinkerFs::receive_frame()` | LOW | Not truly async; burns CPU when waiting; see [ADR-006](adr/ADR-006-async-serial.md) |
-| R8 | TesterPresent background task is a no-op stub | LOW | Extended session may time out on long operations; `start_tester_present()` needs implementation |
+| R8 | ~~TesterPresent background task is a no-op stub~~ Closed in M3 (`ab7a78d`) | LOW | `SessionManager` sends TesterPresent every 2 s and re-enters the session after S3; keepalive is operation-driven, verified by `tests/session_keepalive.rs` |
 
 ---
 

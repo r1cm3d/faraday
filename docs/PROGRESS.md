@@ -58,6 +58,7 @@ Weights are fixed and sum to 100%. They reflect risk and importance, not effort.
 | 2026-12-04 | `5b52e5f` | 60% | 36% | Initial weighted baseline. Read paths work against `faraday-emu`; write path experimental. |
 | 2026-12-09 | — | 65% | 41% | M1 complete: emulator multi-frame/write/session/security/fault/scenario support, 17 CLI integration tests, replayed fixtures, CI workflow. Emulator 100/100; tests/CI 75/60. |
 | 2026-12-10 | `0af3f25` | 71% | 48% | M2 complete: width/order-aware field model shared by encoder and decoder, u32 values, cross-byte fields, catalog validation at startup, checksum hook, property tests over widths 1–32, catalog-wide round trips. As-built 85/70; CLI/profiles 80/60. 121 tests. |
+| 2026-12-10 | `ab7a78d` | 78% | 59% | M3 complete: ISO-TP TX flow control (CTS/WAIT/overflow, BS/STmin), extended addressing, 1–4095 property tests; UDS SessionManager with TesterPresent keepalive, `0x78` retry, sub-function echo checks, teardown; bus selection on every command path; J1979 physical addressing, unknown-PID rejection, negative-response mapping; emulator FC handshake and S3 timeout, lib+bin split. ISO-TP 95/85; UDS 90/75; J1979 85/75; link 65/40; tests 80/65. 161 tests. |
 
 ## Rules for updating
 

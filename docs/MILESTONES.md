@@ -19,7 +19,7 @@ Milestones are orthogonal to the historical Phase 1–6 numbering: they are defi
 |---|---|---|---:|---:|---:|---:|
 | [M1](milestones/M1-verification-harness.md) | Verification harness | Done | L | — | No | ~39% |
 | [M2](milestones/M2-asbuilt-correctness.md) | As-built correctness | Done | M | M1 | No | ~47% |
-| [M3](milestones/M3-protocol-transport.md) | Protocol and transport hardening | Not started | L | M1 | No | ~55% |
+| [M3](milestones/M3-protocol-transport.md) | Protocol and transport hardening | Done | L | M1 | No | ~55% |
 | [M4](milestones/M4-write-safety.md) | Write safety and security access | Not started | L | M1–M3 | **Yes** | ~65% |
 | [M5](milestones/M5-cli-profiles.md) | CLI completeness and profiles | Not started | M | M2, M4 | No | ~69% |
 | [M6](milestones/M6-tui-correctness.md) | TUI correctness | Not started | M | M1, M3 | No | ~73% |
@@ -62,6 +62,5 @@ Critical path: **M1 → M2 → M3 → M4**. Hardware access for M4 and M8 is the
 ## Suggested next steps
 
 1. Record the M4 hardware capture: a real seed/key exchange and a full BCM block dump.
-2. Harden the transport (M3): TX flow control, TesterPresent keepalive, `0x78` retry, bus selection per command.
-3. Validate the as-built bit positions and any block checksums against the captured dumps.
-4. Add the write-safety layer (M4) behind the now-correct encoder.
+2. Validate the as-built bit positions and any block checksums against the captured dumps.
+3. Add the write-safety layer (M4) behind the now-correct encoder and transport.
