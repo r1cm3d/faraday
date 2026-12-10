@@ -37,15 +37,16 @@ Transport hardening (TX flow control, TesterPresent keepalive, `0x78` retry, per
 
 ### 1. Safety-Critical Write Path
 
+M4 software scope landed (`docs/milestones/M4-write-safety.md`); what remains needs hardware.
+
 - **As-built encoding is fixed (M2, `0af3f25`).** `BitPosition` now carries an explicit `width` and `BitOrder`; `field::read_field`/`field::write_field` are shared by the encoder and decoder, `raw_value` is `u32`, and fields may cross byte boundaries. Every catalog feature round-trips, including the former failures (`unlock_beeps = 2`, `tpms_display_units = kpa`, `welcome_lighting = 3`). The remaining risk is that the catalog's bit positions and checksum algorithm are still community placeholders and need hardware validation (M8).
 - **Seed-to-key is not real yet.** `crates/faraday-core/src/protocol/seed_key.rs` implements only `seed XOR 0xB3CA_4057`, with a test comment saying "replace with a pair validated against the real ECU." The spec itself marks this as requiring hardware validation. Until a real seed/key exchange is captured, Phase 4 cannot be trusted.
-- **No operational preconditions.** README/SPEC require KOEO, battery >= 12.4 V, and no communication DTCs. `crates/faraday-cli/src/commands/asbuilt_write.rs` does none of these checks.
-- **Dry-run defaults contradict docs.** SPEC says dry-run is active by default and real writes require `--commit`; the CLI writes by default unless `--dry-run` is passed. `--commit` does not exist.
-- **Snapshots are partial.** A feature write snapshots only the affected block (`asbuilt_write.rs:52-75`), not the full module as SPEC section 6 requires.
-- **No write verification.** After `0x2E`, the code does not read the DID back and compare.
-- **Restore is under-validated.** It accepts any DID from the snapshot; only `F0xx`/`F1xx` are blocked. There is no whitelist against `faraday-asbuilt`, no length check, and no module/DID consistency check (`asbuilt_write.rs:149-208`).
-- **Restore module mapping is inconsistent.** `module_from_can_id` maps ABS to `760`, RCM to `737`, PAM to `736`, DSM to `754` (`asbuilt_write.rs:320-333`), while `Module` uses `7E2`, `7E3`, `733`, `727`. This will break restores once catalogs expand beyond BCM/IPC/PCM.
-- **No rate limiting or BUS ERROR backoff** despite the safety documentation.
+- **Closed in M4 (this milestone): preconditions are enforced.** `check_write_preconditions` reads engine RPM and control-module voltage from the PCM and stored DTCs from the target module; an engine running above 100 rpm, voltage below 12.4 V, or any U-code DTC refuses the write with an actionable message. Unreadable readings fail closed.
+- **Closed in M4: the write path is verified.** `write_asbuilt_block` reads the block first, skips identical writes, verifies every `0x2E` by read-back, and rolls back to the original bytes (and verifies the rollback) on mismatch. Writes are rate-limited to ≥ 250 ms apart; DID reads retry adapter bus errors with exponential backoff (`Error::BusError`).
+- **Closed in M4: dry-run is the default.** `asbuilt write`, `asbuilt restore`, and `profile apply` require an explicit `--commit`, matching SPEC.
+- **Closed in M4: snapshots are full-module.** Every committed write captures all catalogued blocks of the target module, not just the affected block.
+- **Closed in M4: restore is validated.** Snapshot blocks are whitelisted against the catalog, checked against `expected_len`, and the `module_from_can_id` mapping now matches `Module` (was mapping ABS to 760, RCM to 737, PSCM to 730, PAM to 736, DSM to 754).
+- **Still open (hardware):** real seed/key validation, HIL rows H1/H2 in `docs/guides/HARDWARE_VALIDATION.md` §4.6 (successful write with identical read-back; induced mismatch with clean rollback).
 
 ### 2. Protocol and Transport
 

@@ -194,7 +194,7 @@ faraday/                    # Workspace root
 - **Mandatory snapshot before any write** — auto-saved to `~/.local/share/faraday/snapshots/`.
 - Audit logging in `~/.local/share/faraday/audit.jsonl` (JSONL, one entry per operation).
 - `faraday asbuilt restore <snapshot>` command for rollback.
-- Dry-run mode (`--dry-run`) — shows diff and logs `dry_run: true` without writing.
+- Dry-run by default; real writes require explicit `--commit` (implemented in M4).
 - Interactive confirmation prompt (`--yes` to skip, for CI/scripts).
 - CLI: `faraday asbuilt write --module bcm --feature drl_enabled --value true`.
 - CLI: `faraday asbuilt snapshot --module bcm [--output <path>]`.
@@ -490,7 +490,7 @@ Incorrect writes to as-built data can leave modules in an unusable state. Mandat
 - Full snapshot of the target module before any write.
 - Validation that the byte being written belongs to a known block (lookup in `faraday-asbuilt`).
 - Block writes to programming DIDs (`F1xx`, `F0xx` reserved by Ford).
-- `--dry-run` mode active by default; real writes require explicit `--commit`.
+- Dry-run mode active by default; real writes require explicit `--commit` (implemented in M4).
 - Logs persisted in `~/.local/share/faraday/audit.jsonl`.
 
 ### 6.2 Bus Off
@@ -536,8 +536,8 @@ modules:
 Commands:
 
 - `faraday profile validate my-fusion.yml` — checks every module/feature/value against the known block catalog without connecting to a vehicle.
-- `faraday profile apply my-fusion.yml` — validates, then writes each feature in order; auto-snapshots each affected block and appends audit log entries.
-- `faraday profile apply my-fusion.yml --dry-run` — shows the diff without writing.
+- `faraday profile apply my-fusion.yml` — validates, then writes each feature in order; auto-snapshots the module and appends audit log entries.
+- `faraday profile apply my-fusion.yml --commit` — performs the writes (default is a dry run that shows the diff).
 
 The CLI resolves each semantic feature to the byte/bit in the corresponding as-built block, snapshots, writes, and validates.
 

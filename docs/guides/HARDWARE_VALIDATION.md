@@ -405,11 +405,11 @@ cat ~/.local/share/faraday/snapshots/bcm_*.json | head -20
 
 ### 4.2 Dry-Run Write
 
-Test the write flow without touching the vehicle:
+Dry-run is the default; every write requires an explicit `--commit`:
 
 ```bash
-# Dry-run: shows diff and logs entry, does NOT write
-faraday asbuilt write --module bcm --feature drl_enabled --value true --dry-run --verbose
+# Dry-run (default): checks the feature, shows the diff, writes nothing
+faraday asbuilt write --module bcm --feature drl_enabled --value true --yes --verbose
 
 # Verify the audit log entry was created with dry_run=true
 tail -1 ~/.local/share/faraday/audit.jsonl
@@ -417,9 +417,9 @@ tail -1 ~/.local/share/faraday/audit.jsonl
 
 **Validation checklist:**
 - [ ] Output shows "Before" and "After" hex diff
-- [ ] Output prints `[DRY RUN] no changes written to vehicle`
+- [ ] Output prints `Mode: dry run` and `[DRY RUN] no changes written to vehicle`
 - [ ] Audit log entry has `"dry_run":true`
-- [ ] Snapshot was captured even in dry-run mode
+- [ ] No snapshot file is created (snapshots are taken only for real writes)
 - [ ] Vehicle behavior is unchanged
 
 ### 4.3 Seed→Key Algorithm Validation
@@ -444,7 +444,10 @@ accepts. If the ECU returns NRC `0x35` (Invalid key), the XOR mask
 
 ### 4.4 Real Write (only after 4.3 passes)
 
-Choose a safe, reversible feature such as unlock beep count:
+Every real write runs the preconditions first (KOEO, battery ≥ 12.4 V, no
+communication DTCs), captures a **full-module snapshot**, writes, and verifies
+the block by reading it back. Choose a safe, reversible feature such as unlock
+beep count:
 
 ```bash
 # 1. Capture a baseline snapshot
@@ -453,27 +456,28 @@ faraday asbuilt snapshot --module bcm --output ./bcm_baseline.json
 # 2. Read the current value
 faraday asbuilt show --module bcm --feature unlock_beeps
 
-# 3. Write a new value (confirm prompt will appear)
-faraday asbuilt write --module bcm --feature unlock_beeps --value 1 --verbose
+# 3. Write a new value (preconditions run automatically; confirm prompt appears)
+faraday asbuilt write --module bcm --feature unlock_beeps --value 1 --commit --verbose
 
 # 4. Verify the new value
 faraday asbuilt show --module bcm --feature unlock_beeps
 
 # 5. Test physically (lock/unlock with key fob — listen for beeps)
 
-# 6. Restore from snapshot
-faraday asbuilt restore ./bcm_baseline.json --verbose
+# 6. Restore from snapshot (also requires --commit)
+faraday asbuilt restore ./bcm_baseline.json --commit --verbose
 
 # 7. Verify restored value
 faraday asbuilt show --module bcm --feature unlock_beeps
 ```
 
 **Validation checklist:**
+- [ ] Preconditions pass silently (with `-vv`, the `write preconditions met` log line appears)
 - [ ] Security access granted (no NRC errors)
-- [ ] Write completes successfully
+- [ ] Write completes successfully and reports `verified by read-back`
 - [ ] Physical behavior matches written value (beep count changes)
 - [ ] Audit log entry has `"dry_run":false,"result":"ok"`
-- [ ] Snapshot file exists in `~/.local/share/faraday/snapshots/`
+- [ ] Full-module snapshot file exists in `~/.local/share/faraday/snapshots/` and contains every catalogued BCM block
 - [ ] Restore command returns value to original
 - [ ] Physical behavior returns to original after restore
 
@@ -489,6 +493,49 @@ faraday asbuilt write --module pcm --feature any_feature --value 1 2>&1 | grep b
 
 **Validation checklist:**
 - [ ] Command is rejected locally before any CAN traffic
+
+### 4.6 M4 Write-Safety HIL Test Plan
+
+Formal acceptance tests for the M4 milestone. Each row maps to an exit
+criterion in `docs/milestones/M4-write-safety.md`. Record the date, VIN, and
+adapter firmware for every executed row in the evidence log.
+
+| # | Test | Setup | Expected result |
+|---|---|---|---|
+| H1 | Successful write reads back identical | KOEO, battery ≥ 12.4 V, no DTCs | `asbuilt write --commit` exits 0, prints `verified by read-back`, audit entry `result:"ok"` |
+| H2 | Induced read-back mismatch rolls back | Emulator `--mangle-write-readback` (validated); hardware repeat is a follow-up once a safe injection method exists | Write fails, output reports `rolled back`, block reads back with the original bytes |
+| H3 | Engine running refuses the write | Engine idling | Refusal message contains `engine is running`; no session is opened |
+| H4 | Low battery refuses the write | Headlights on / charger disconnected until voltage < 12.4 V | Refusal message contains `below the 12.4 V minimum` |
+| H5 | Communication DTC refuses the write | A module storing a U-code (or scan tool injected) | Refusal message names the U-code |
+| H6 | Restore whitelist rejects foreign DIDs | Snapshot edited to contain a DID outside the catalog | Refusal before any vehicle traffic |
+| H7 | Restore whitelist rejects wrong lengths | Snapshot block length altered | Refusal naming the expected length |
+| H8 | Full-module snapshot completeness | Write with `--commit`, then inspect the snapshot JSON | Snapshot contains every catalogued block of the module |
+| H9 | Rate limiting between writes | Profile apply with ≥ 2 features, `-vv` | Consecutive `0x2E` requests are spaced ≥ 250 ms apart in the trace |
+| H10 | BUS ERROR backoff | Adapter briefly loaded (or emulator `--fault bus-error`) | Read retries up to 3 times with backoff, then a clear error |
+
+H2 on real hardware requires a controlled way to corrupt a block between the
+write and the read-back; until such a method exists, H2 is validated on the
+emulator and re-checked during M8/M9 hardware sessions. All other rows are
+executable as written.
+
+### 4.7 Refusal Smoke Tests on Hardware
+
+Quick negative checks that need no special setup beyond the vehicle state:
+
+```bash
+# Engine running -> refused
+faraday asbuilt write --module bcm --feature drl_enabled --value true --commit --yes
+
+# Charger disconnected / lights on until below 12.4 V -> refused
+faraday asbuilt write --module bcm --feature drl_enabled --value true --commit --yes
+
+# Restore a doctored snapshot -> refused before any write
+faraday asbuilt restore ./doctored_snapshot.json --yes
+```
+
+**Validation checklist:**
+- [ ] Every refusal prints an actionable reason, never a bare transport error
+- [ ] No diagnostic session was left open after a refusal (the next command enters a fresh session)
 
 ## Phase 5 Validation: TUI Application
 

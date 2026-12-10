@@ -80,18 +80,20 @@ faraday asbuilt restore snapshot_20260507_143022.yml
 ## Safety Mechanisms in Faraday
 
 ### Mandatory Protections
-- **Automatic snapshots**: Every write operation creates a timestamped backup
-- **Block validation**: Only known, documented blocks can be modified
+- **Automatic full-module snapshots**: Every committed write captures a timestamped backup of every catalogued block in the target module
+- **Block validation**: Only known, documented blocks can be modified; restore whitelists DIDs against the catalog
 - **Programming DID blocking**: Writes to `F1xx` and `F0xx` DIDs are forbidden
-- **Dry-run mode**: `--dry-run` shows what would be changed without writing
+- **Dry-run by default**: writes are previewed unless `--commit` is passed
+- **Write preconditions**: KOEO, battery ≥ 12.4 V, and no communication DTCs are enforced before every committed write
+- **Read-back verification**: every write is read back and rolled back automatically on mismatch
 - **Double confirmation**: Interactive prompts for destructive operations
 - **Audit logging**: All operations logged to `~/.local/share/faraday/audit.jsonl`
 
 ### Operational Safeguards
-- Pre-flight checks for proper vehicle state
-- Rate limiting to prevent bus flooding
-- Automatic detection of write failures
-- Rollback capability for failed configurations
+- Pre-flight checks for proper vehicle state (implemented in M4)
+- Rate limiting to prevent bus flooding (≥ 250 ms between writes, implemented in M4)
+- Automatic detection of write failures (read-back verification, implemented in M4)
+- Rollback capability for failed configurations (implemented in M4)
 
 ## Module-Specific Considerations
 

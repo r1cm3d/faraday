@@ -204,7 +204,7 @@ faraday asbuilt show --module ipc --feature digital_speedometer
 faraday asbuilt write --module bcm --block 726-01 --byte 3 --bit 2 --value 1 --commit
 
 # Apply configuration profile
-faraday profile apply my-fusion-config.yml --dry-run  # Preview first
+faraday profile apply my-fusion-config.yml  # Dry-run preview first; add --commit to write
 faraday profile apply my-fusion-config.yml --commit   # Apply changes
 ```
 

@@ -484,7 +484,7 @@ When write operations are available, verify:
 - [ ] Mandatory snapshots before writes
 - [ ] Validation against known blocks
 - [ ] Block writes to programming DIDs (F1xx, F0xx)
-- [ ] `--dry-run` mode required
+- [x] Dry-run by default; real writes require `--commit` (M4)
 - [ ] Double confirmation for changes
 - [ ] Audit logging in `~/.local/share/faraday/audit.jsonl`
 

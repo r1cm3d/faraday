@@ -34,13 +34,13 @@ The honest headline is **Done**. “Built” is useful context for how much work
 | ISO-TP transport | 10% | 95% | 85% | Hardware validation of BS/STmin timings and padding on a real adapter |
 | Link / adapters / CAN switching | 8% | 65% | 40% | Generic ELM327, SocketCAN/BT, real STN validation |
 | As-built model and catalog | 12% | 85% | 70% | Bit positions and checksums need hardware validation; diff/raw output (M5) |
-| Write safety and security access | 15% | 50% | 20% | Real seed/key, KOEO/voltage checks, full snapshots, read-back verification, rollback, restore whitelist |
-| CLI and profiles | 8% | 80% | 60% | VIN guard, atomic apply, HVAC/`ecu-info`/output formats |
+| Write safety and security access | 15% | 75% | 45% | Real seed/key, HIL write/rollback runs, hardware validation of the safety gates |
+| CLI and profiles | 8% | 85% | 65% | VIN guard, atomic apply, HVAC/`ecu-info`/output formats |
 | TUI diagnostics | 8% | 65% | 35% | Adapter connect, background polling, missing fields, export/help/persistence, error propagation, tests |
-| Emulator | 5% | 100% | 100% | Complete: multi-frame with FC handshake, `0x27`/`0x2E`, session/security state with S3 timeout, fault injection, configurable scenarios |
-| Tests / CI / hardware validation | 6% | 80% | 65% | TUI tests and HIL validation |
+| Emulator | 5% | 100% | 100% | Complete: multi-frame with FC handshake, `0x27`/`0x2E`, session/security state with S3 timeout, fault injection, refusal/rollback knobs, configurable scenarios |
+| Tests / CI / hardware validation | 6% | 85% | 70% | TUI tests and HIL validation |
 | Docs and packaging | 4% | 75% | 45% | Align docs with actual CLI, correct phase claims, release packaging |
-| **Total** | **100%** | **78%** | **59%** | |
+| **Total** | **100%** | **82%** | **64%** | |
 
 ### Summary
 
@@ -139,22 +139,23 @@ faraday/
 
 ## ✏️ Phase 4 Commands — Security Access + Write
 
-> 🟠 **Experimental.** The commands below exist and dry-run works, but the seed/key exchange is unvalidated and write preconditions are not enforced. Do not use real writes on a vehicle you care about yet. See [Project Status](#-project-status).
+> 🟠 **Experimental.** The commands below enforce write preconditions, verify every write by read-back, and roll back on mismatch — but the seed/key exchange itself is still an unvalidated placeholder. Do not use real writes on a vehicle you care about yet. See [Project Status](#-project-status).
 
 ```bash
 # Capture an as-built snapshot before making changes
 faraday --adapter /tmp/faraday-dev asbuilt snapshot --module bcm
 faraday --adapter /tmp/faraday-dev asbuilt snapshot --module bcm --output ./my_backup.json
 
-# Preview a write without touching the vehicle (dry-run)
-faraday --adapter /tmp/faraday-dev asbuilt write --module bcm --feature drl_enabled --value true --dry-run
-
-# Write a feature value (auto-captures snapshot, prompts for confirmation)
+# Preview a write without touching the vehicle (dry run is the default)
 faraday --adapter /tmp/faraday-dev asbuilt write --module bcm --feature drl_enabled --value true
-faraday --adapter /tmp/faraday-dev asbuilt write --module ipc --feature speed_units --value mph --yes
 
-# Restore all blocks from a snapshot file
-faraday --adapter /tmp/faraday-dev asbuilt restore ~/.local/share/faraday/snapshots/bcm_2026-05-10T14-30-00Z.json
+# Write a feature value (runs KOEO/voltage/DTC preconditions, captures a full-module
+# snapshot, verifies the write by read-back, and rolls back on mismatch)
+faraday --adapter /tmp/faraday-dev asbuilt write --module bcm --feature drl_enabled --value true --commit
+faraday --adapter /tmp/faraday-dev asbuilt write --module ipc --feature speed_units --value mph --commit --yes
+
+# Restore all blocks from a snapshot file (also dry-run by default)
+faraday --adapter /tmp/faraday-dev asbuilt restore ~/.local/share/faraday/snapshots/bcm_2026-05-10T14-30-00Z.json --commit
 ```
 
 **Supported value formats:**
@@ -167,16 +168,19 @@ Each write appends an entry to `~/.local/share/faraday/audit.jsonl`.
 ## 🛡️ Safety Features
 
 **Write Operation Safety (current state):**
-- ✅ Mandatory snapshot before any write operation
-- ✅ Validation against known blocks in `faraday-asbuilt`
+- ✅ Mandatory full-module snapshot before any write operation
+- ✅ Write preconditions enforced: KOEO (engine off), battery ≥ 12.4 V, no active communication DTCs
+- ✅ Every write verified by read-back; automatic rollback to the original bytes on mismatch
+- ✅ Dry-run by default; real writes require an explicit `--commit`
+- ✅ Validation against known blocks in `faraday-asbuilt` (restore DID whitelist + length checks)
 - ✅ Blocks writes to programming DIDs (`F1xx`, `F0xx`)
 - ✅ Interactive confirmation, `--yes` for scripts
-- ✅ `--dry-run` previews the diff without touching the vehicle
+- ✅ Write rate limiting (≥ 250 ms between writes) and BUS ERROR backoff on reads
 - ✅ Audit logging in `~/.local/share/faraday/audit.jsonl`
-- 🟠 Not yet implemented: dry-run by default / explicit `--commit`, full-module snapshots, read-back verification, restore DID whitelist, rate limiting, BUS ERROR backoff
+- 🟠 Not yet validated on hardware: seed/key algorithm, HIL write/rollback runs (see `docs/guides/HARDWARE_VALIDATION.md` §4.6)
 
 **Operational Requirements:**
-Configuration writes should only occur with:
+Configuration writes require (enforced automatically on every `--commit` write):
 - Engine off, ignition in KOEO (Key On Engine Off)
 - Battery voltage ≥ 12.4V
 - No active communication DTCs
@@ -205,16 +209,16 @@ CLI commands: `asbuilt dump --module <module>`, `asbuilt show --module <module> 
 - **MS-CAN support:** ✅ Every UDS and J1979 command path selects the module's bus (M3)
 - **Missing:** Hardware-validated DIDs and bit positions, APIM/HVAC/DSM/ABS/RCM/PAM/PSCM catalogs, checksum algorithm confirmation, diff/raw output
 
-### Phase 4: Security Access + Write 🟠
+### Phase 4: Security Access + Write 🟡
 CLI commands: `asbuilt write`, `asbuilt snapshot`, `asbuilt restore`
 - **Protocol support:** 🟡 UDS `0x27` (SecurityAccess) + `0x2E` (WriteDataByIdentifier) request paths exist
 - **Seed→key algorithm:** 🟠 XOR placeholder — **not validated on hardware**
 - **Feature-level writes:** 🟡 CLI works; multi-bit fields encode and decode correctly (M2), but the catalog values themselves are placeholders
-- **Snapshots:** 🟡 Auto-captured per affected block only, not per module
-- **Rollback:** 🟠 `asbuilt restore` works but trusts arbitrary snapshot DIDs
-- **Dry-run:** ✅ `--dry-run` shows diff without touching the vehicle
+- **Snapshots:** ✅ Full-module snapshot (every catalogued block) captured before every committed write
+- **Rollback:** 🟡 Read-back verification with automatic rollback is implemented and emulator-tested; restore validates snapshot DIDs and lengths against the catalog
+- **Dry-run:** ✅ Dry run is the default; real writes require `--commit`
 - **Audit logging:** ✅ `~/.local/share/faraday/audit.jsonl` (JSONL, one entry per operation)
-- **Safety guards:** 🟠 Programming DID block and confirmation exist; KOEO/voltage/DTC preconditions and read-back verification are missing
+- **Safety guards:** ✅ Programming DID block, confirmation, KOEO/voltage/DTC preconditions, write rate limiting, BUS ERROR backoff
 
 ### Phase 5: Polish and ergonomics 🟡
 Live data TUI, YAML profiles, structured logging, documentation

@@ -137,7 +137,7 @@ Both FORScan and Faraday use identical protocol stacks:
 2. **Export configuration** (manual documentation)
 3. **Create Faraday profile** in YAML format
 4. **Validate with read operations** before writes
-5. **Implement with Faraday** using `--dry-run` first
+5. **Implement with Faraday** using the default dry run first, then `--commit`
 
 #### Workflow Examples
 

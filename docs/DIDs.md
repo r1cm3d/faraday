@@ -171,8 +171,8 @@ Reading multiple DIDs efficiently:
 
 ### Best Practices
 - Always read before writing to understand current state
-- Use `--dry-run` mode to preview changes
-- Verify changes with subsequent reads
+- Preview changes with the default dry run before using `--commit`
+- Verify changes with subsequent reads (every committed write is verified automatically)
 - Maintain audit logs of all modifications
 
 ## Related Documentation

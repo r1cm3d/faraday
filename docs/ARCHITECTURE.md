@@ -440,7 +440,7 @@ graph TD
    and persist a timestamped JSON snapshot *before* sending the write command.
 3. **Security Access required**: `write_data_by_identifier()` checks `security_access_granted`
    flag; if false, returns `Error::Unsupported`.
-4. **Dry-run mode**: `--dry-run` flag stops execution after logging the intended change.
+4. **Dry-run by default**: writes are previewed unless `--commit` is passed (matched to SPEC in M4).
 5. **Double confirmation**: Interactive `y/N` prompt unless `--yes` flag is set.
 6. **Audit trail**: Every write attempt (success or failure) appended to `audit.jsonl`.
 
