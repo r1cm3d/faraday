@@ -17,7 +17,7 @@ Milestones are orthogonal to the historical Phase 1–6 numbering: they are defi
 
 | ID | Milestone | Status | Size | Depends on | HIL | Target done |
 |---|---|---|---:|---:|---:|---:|
-| [M1](milestones/M1-verification-harness.md) | Verification harness | Not started | L | — | No | ~39% |
+| [M1](milestones/M1-verification-harness.md) | Verification harness | Done | L | — | No | ~39% |
 | [M2](milestones/M2-asbuilt-correctness.md) | As-built correctness | Not started | M | M1 | No | ~47% |
 | [M3](milestones/M3-protocol-transport.md) | Protocol and transport hardening | Not started | L | M1 | No | ~55% |
 | [M4](milestones/M4-write-safety.md) | Write safety and security access | Not started | L | M1–M3 | **Yes** | ~65% |

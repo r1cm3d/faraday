@@ -101,17 +101,16 @@ The biggest issues are:
 
 ### 6. Emulator and Tests
 
-- **Emulator cannot test writes.** `SimulatedEcu::process_frame` handles only single-frame requests (`crates/faraday-emu/src/ecu.rs:43-57`) and `generate_response` has no `0x27` or `0x2E` case (`ecu.rs:179-224`). A real `asbuilt write --yes` against the emulator fails with "Timeout waiting for response."
-- No multi-frame request reassembly, no session state, no security-access state, no write side effects.
-- No fault injection, configurable VIN/RPM, or scenario definitions.
-- Test coverage is thin:
+- **Emulator supports writes.** `SimulatedEcu` reassembles multi-frame requests, tracks diagnostic sessions and security access, handles `0x27`/`0x2E` with in-memory block state, and answers `0x22` from written state. `asbuilt write`/`restore` and `profile apply` now work end to end against it.
+- Fault injection (`--fault none|timeout|negative|pending|bus-error`) and scenario configuration (`--scenario`, `--vin`, `--rpm`, `--voltage`) are implemented.
+- Test coverage:
   - 24 `faraday-asbuilt` tests
   - 11 `faraday-core` tests
-  - 15 `faraday-emu` tests
-  - 0 CLI tests
+  - 37 `faraday-emu` tests
+  - 17 emulator-driven CLI integration tests
   - 0 TUI tests
-  - No integration tests and no `tests/fixtures/`, despite SPEC section 8 requiring both.
-- No CI workflow. The architecture doc lists "No CI pipeline" as an intentional constraint, but it remains a quality gap.
+  - Deterministic protocol fixtures under `tests/fixtures/`, replayed by `replay_fixtures`
+- CI workflow (`.github/workflows/ci.yml`) runs format check, clippy, tests, and docs.
 
 ### 7. Documentation and Dependencies
 

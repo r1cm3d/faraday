@@ -52,7 +52,7 @@ It covers three classes of operation:
 
 | Constraint | Rationale |
 |---|---|
-| No CI pipeline | All quality gates are local: `make dev/check` (fmt → clippy → test) |
+| CI on GitHub Actions | `.github/workflows/ci.yml` runs fmt, clippy, tests, and docs; `make dev/check` mirrors it locally |
 | Ford-proprietary seed→key XOR unvalidated | Algorithm (`seed XOR 0xB3CA_4057`) from community reverse-engineering; not confirmed against a real ECU |
 | Data licensing | `faraday-asbuilt` block catalog derived from community as-built databases (no official Ford documentation) |
 
@@ -488,8 +488,8 @@ graph TD
 | ID | Risk | Severity | Mitigation |
 |---|---|---|---|
 | R1 | Seed→key XOR `0xB3CA_4057` not validated against real ECU | HIGH | Manual validation guide in `docs/guides/HARDWARE_VALIDATION.md`; writes guarded by dry-run default |
-| R2 | No CI pipeline | MEDIUM | Local `make dev/check` gate; documented in CLAUDE.md |
-| R3 | `faraday-cli` has zero automated tests | MEDIUM | Emulator covers end-to-end paths; unit tests cover core and asbuilt |
+| R2 | CI workflow not yet observed on the remote | LOW | First push triggers `.github/workflows/ci.yml`; every step was reproduced locally from `cargo clean` |
+| R3 | `faraday-cli` has no unit tests | LOW | Emulator-driven integration tests cover all top-level commands; unit tests cover core and asbuilt |
 | R4 | `faraday-tui` uses concrete `VLinkerFs` (no trait object) | LOW | Cannot mock adapter in TUI without refactor to `Box<dyn LinkLayer>`; see [ADR-002](adr/ADR-002-generic-over-boxed.md) |
 | R5 | `nom` listed as workspace dependency but unused in current sources | LOW | Dead dependency — safe to remove from `faraday-core/Cargo.toml` |
 | R6 | `faraday-tui` does not depend on `faraday-asbuilt` | LOW | As-built display/configuration impossible in TUI without adding the dependency |

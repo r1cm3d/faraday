@@ -56,6 +56,7 @@ Weights are fixed and sum to 100%. They reflect risk and importance, not effort.
 | Date | Commit | Built | Done | Notes |
 |---|---|---:|---:|---|
 | 2026-12-04 | `5b52e5f` | 60% | 36% | Initial weighted baseline. Read paths work against `faraday-emu`; write path experimental. |
+| 2026-12-09 | — | 65% | 41% | M1 complete: emulator multi-frame/write/session/security/fault/scenario support, 17 CLI integration tests, replayed fixtures, CI workflow. Emulator 100/100; tests/CI 75/60. |
 
 ## Rules for updating
 

@@ -1,0 +1,411 @@
+//! End-to-end CLI tests driven through the PTY ECU emulator.
+//!
+//! Each test spawns a fresh `faraday-emu` process, then invokes the real
+//! `faraday` binary against the emulator's virtual serial port. State is kept
+//! per-emulator, so write/restore round trips are observable across commands.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Output, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::OnceLock;
+use std::thread;
+use std::time::{Duration, Instant};
+
+struct Emulator {
+    child: Child,
+    adapter: PathBuf,
+    dir: PathBuf,
+}
+
+impl Emulator {
+    fn spawn(fault: &str) -> Self {
+        Self::spawn_with(&["--fault", fault])
+    }
+
+    fn spawn_with(extra: &[&str]) -> Self {
+        let dir = unique_dir();
+        let adapter = dir.join("tty");
+        let binary = emulator_binary();
+        assert!(
+            binary.exists(),
+            "emulator binary not found at {}; run `cargo test --workspace`",
+            binary.display()
+        );
+
+        let child = Command::new(&binary)
+            .arg("--link")
+            .arg(&adapter)
+            .args(extra)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn faraday-emu");
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !adapter.exists() {
+            assert!(
+                Instant::now() < deadline,
+                "emulator did not create PTY at {}",
+                adapter.display()
+            );
+            thread::sleep(Duration::from_millis(20));
+        }
+        thread::sleep(Duration::from_millis(100));
+
+        Self {
+            child,
+            adapter,
+            dir,
+        }
+    }
+
+    fn run(&self, args: &[&str]) -> Output {
+        run(&self.adapter, &self.dir, args)
+    }
+
+    fn run_live(&self, args: &[&str], duration: Duration) -> String {
+        let mut child = cli_command(&self.adapter, &self.dir)
+            .args(args)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn faraday live");
+        thread::sleep(duration);
+        let _ = child.kill();
+        text(&child.wait_with_output().expect("collect live output"))
+    }
+}
+
+impl Drop for Emulator {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn emulator_binary() -> PathBuf {
+    let cli = PathBuf::from(env!("CARGO_BIN_EXE_faraday"));
+    let name = format!("faraday-emu{}", std::env::consts::EXE_SUFFIX);
+    let binary = cli.with_file_name(name);
+
+    static BUILD: OnceLock<()> = OnceLock::new();
+    BUILD.get_or_init(|| {
+        let mut command = Command::new(env!("CARGO"));
+        command.args(["build", "-p", "faraday-emu", "--bin", "faraday-emu"]);
+        if cli.to_string_lossy().contains("/release/") {
+            command.arg("--release");
+        }
+        let status = command.status().expect("run cargo build for faraday-emu");
+        assert!(status.success(), "failed to build faraday-emu");
+    });
+
+    binary
+}
+
+fn unique_dir() -> PathBuf {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("faraday-it-{}-{n}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("create test dir");
+    dir
+}
+
+fn cli_command(adapter: &Path, data_home: &Path) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_faraday"));
+    command
+        .arg("--adapter")
+        .arg(adapter)
+        .env("XDG_DATA_HOME", data_home)
+        .env("HOME", data_home)
+        .env_remove("FARADAY_ADAPTER");
+    command
+}
+
+fn run(adapter: &Path, data_home: &Path, args: &[&str]) -> Output {
+    cli_command(adapter, data_home)
+        .args(args)
+        .output()
+        .expect("run faraday")
+}
+
+fn text(output: &Output) -> String {
+    format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    )
+}
+
+fn assert_success(output: &Output, what: &str) {
+    assert!(
+        output.status.success(),
+        "{what} failed with {}:\n{}",
+        output.status,
+        text(output)
+    );
+}
+
+#[test]
+fn vin_is_read_from_emulator() {
+    let emu = Emulator::spawn("none");
+    let out = emu.run(&["vin"]);
+    assert_success(&out, "vin");
+    assert!(
+        text(&out).contains("1FA6P8TH5H5123456"),
+        "unexpected vin output:\n{}",
+        text(&out)
+    );
+}
+
+#[test]
+fn scenario_file_configures_vin() {
+    let scenario_dir = unique_dir();
+    let scenario = scenario_dir.join("scenario.yaml");
+    fs::write(
+        &scenario,
+        "vin: \"3FA6P0H7XHR123456\"\nrpm: 2500\nvoltage: 12.6\n",
+    )
+    .expect("write scenario");
+
+    let emu = Emulator::spawn_with(&["--scenario", scenario.to_str().unwrap()]);
+    let out = emu.run(&["vin"]);
+    assert_success(&out, "vin with scenario");
+    assert!(
+        text(&out).contains("3FA6P0H7XHR123456"),
+        "scenario vin not used:\n{}",
+        text(&out)
+    );
+
+    let _ = fs::remove_dir_all(&scenario_dir);
+}
+
+#[test]
+fn cli_flag_overrides_vin() {
+    let emu = Emulator::spawn_with(&["--vin", "3FA6P0H7XHR123456"]);
+    let out = emu.run(&["vin"]);
+    assert_success(&out, "vin with --vin");
+    assert!(
+        text(&out).contains("3FA6P0H7XHR123456"),
+        "--vin override not used:\n{}",
+        text(&out)
+    );
+}
+
+#[test]
+fn read_dtc_reports_no_codes() {
+    let emu = Emulator::spawn("none");
+    let out = emu.run(&["read-dtc"]);
+    assert_success(&out, "read-dtc");
+    assert!(text(&out).contains("No diagnostic trouble codes found"));
+}
+
+#[test]
+fn clear_dtc_succeeds() {
+    let emu = Emulator::spawn("none");
+    let out = emu.run(&["clear-dtc"]);
+    assert_success(&out, "clear-dtc");
+    assert!(text(&out).contains("DTCs cleared successfully"));
+}
+
+#[test]
+fn live_streams_pid_data() {
+    let emu = Emulator::spawn("none");
+    let out = emu.run_live(&["live", "0C"], Duration::from_millis(1800));
+    assert!(
+        out.contains("PID 0C"),
+        "live output did not contain PID 0C:\n{out}"
+    );
+}
+
+#[test]
+fn read_did_returns_block_data() {
+    let emu = Emulator::spawn("none");
+    let out = emu.run(&["read-did", "--module", "bcm", "0701"]);
+    assert_success(&out, "read-did");
+    let body = text(&out);
+    assert!(body.contains("DID 0701:"), "unexpected output:\n{body}");
+    assert!(
+        body.contains("0000000403000000"),
+        "unexpected DID data:\n{body}"
+    );
+}
+
+#[test]
+fn session_switches_to_extended() {
+    let emu = Emulator::spawn("none");
+    let out = emu.run(&["session", "--module", "bcm", "extended"]);
+    assert_success(&out, "session");
+    assert!(text(&out).contains("Extended"));
+}
+
+#[test]
+fn asbuilt_dump_lists_bcm_blocks() {
+    let emu = Emulator::spawn("none");
+    let out = emu.run(&["asbuilt", "dump", "--module", "bcm"]);
+    assert_success(&out, "asbuilt dump");
+    let body = text(&out);
+    assert!(body.contains("blocks:"));
+    assert!(body.contains("726-01"));
+}
+
+#[test]
+fn asbuilt_show_decodes_feature() {
+    let emu = Emulator::spawn("none");
+    let out = emu.run(&[
+        "asbuilt",
+        "show",
+        "--module",
+        "bcm",
+        "--feature",
+        "drl_enabled",
+    ]);
+    assert_success(&out, "asbuilt show");
+    let body = text(&out);
+    assert!(body.contains("drl_enabled:"), "unexpected output:\n{body}");
+    assert!(body.contains("DRL Enabled"), "unexpected output:\n{body}");
+}
+
+#[test]
+fn write_and_restore_round_trip() {
+    let emu = Emulator::spawn("none");
+    let snapshot = emu.dir.join("bcm-snapshot.json");
+
+    let before = emu.run(&["asbuilt", "dump", "--module", "bcm"]);
+    assert_success(&before, "asbuilt dump before");
+    assert!(text(&before).contains("0000000403000000"));
+
+    let snap = emu.run(&[
+        "asbuilt",
+        "snapshot",
+        "--module",
+        "bcm",
+        "--output",
+        snapshot.to_str().unwrap(),
+    ]);
+    assert_success(&snap, "asbuilt snapshot");
+    assert!(snapshot.exists(), "snapshot file was not written");
+
+    let write = emu.run(&[
+        "asbuilt",
+        "write",
+        "--module",
+        "bcm",
+        "--feature",
+        "drl_enabled",
+        "--value",
+        "false",
+        "--yes",
+    ]);
+    assert_success(&write, "asbuilt write");
+
+    let after_write = emu.run(&["asbuilt", "dump", "--module", "bcm"]);
+    assert_success(&after_write, "asbuilt dump after write");
+    let body = text(&after_write);
+    assert!(
+        body.contains("0000000003000000"),
+        "write not applied:\n{body}"
+    );
+    assert!(
+        body.contains("DRL Disabled"),
+        "feature not changed:\n{body}"
+    );
+
+    let restore = emu.run(&["asbuilt", "restore", snapshot.to_str().unwrap(), "--yes"]);
+    assert_success(&restore, "asbuilt restore");
+
+    let after_restore = emu.run(&["asbuilt", "dump", "--module", "bcm"]);
+    assert_success(&after_restore, "asbuilt dump after restore");
+    let body = text(&after_restore);
+    assert!(
+        body.contains("0000000403000000"),
+        "restore did not revert state:\n{body}"
+    );
+    assert!(
+        body.contains("DRL Enabled"),
+        "feature was not restored:\n{body}"
+    );
+}
+
+#[test]
+fn profile_validate_accepts_known_feature() {
+    let dir = unique_dir();
+    let profile = dir.join("profile.yaml");
+    fs::write(&profile, "modules:\n  bcm:\n    drl_enabled: false\n").expect("write profile");
+
+    let out = run(
+        &dir,
+        &dir,
+        &["profile", "validate", profile.to_str().unwrap()],
+    );
+    assert_success(&out, "profile validate");
+    assert!(text(&out).contains("Profile valid"));
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn profile_apply_writes_feature() {
+    let emu = Emulator::spawn("none");
+    let profile = emu.dir.join("profile.yaml");
+    fs::write(&profile, "modules:\n  bcm:\n    drl_enabled: false\n").expect("write profile");
+
+    let out = emu.run(&["profile", "apply", profile.to_str().unwrap(), "--yes"]);
+    assert_success(&out, "profile apply");
+    assert!(text(&out).contains("Summary: 1 written, 0 failed"));
+
+    let dump = emu.run(&["asbuilt", "dump", "--module", "bcm"]);
+    assert_success(&dump, "asbuilt dump after profile apply");
+    assert!(text(&dump).contains("0000000003000000"));
+}
+
+#[test]
+fn timeout_fault_surfaces_as_error() {
+    let emu = Emulator::spawn("timeout");
+    let out = emu.run(&["vin"]);
+    assert!(
+        !out.status.success(),
+        "timeout fault reported success:\n{}",
+        text(&out)
+    );
+}
+
+#[test]
+fn negative_fault_surfaces_as_error() {
+    let emu = Emulator::spawn("negative");
+    let out = emu.run(&["session", "--module", "bcm", "extended"]);
+    assert!(
+        !out.status.success(),
+        "negative fault reported success:\n{}",
+        text(&out)
+    );
+}
+
+#[test]
+fn pending_fault_surfaces_as_error() {
+    let emu = Emulator::spawn("pending");
+    let out = emu.run(&["session", "--module", "bcm", "extended"]);
+    assert!(
+        !out.status.success(),
+        "pending fault reported success:\n{}",
+        text(&out)
+    );
+}
+
+#[test]
+fn bus_error_fault_surfaces_as_error() {
+    let emu = Emulator::spawn("bus-error");
+    let out = emu.run(&["vin"]);
+    assert!(
+        !out.status.success(),
+        "bus error fault reported success:\n{}",
+        text(&out)
+    );
+    assert!(
+        text(&out).to_uppercase().contains("BUS ERROR"),
+        "bus error was not reported:\n{}",
+        text(&out)
+    );
+}

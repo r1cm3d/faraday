@@ -37,19 +37,19 @@ The honest headline is **Done**. “Built” is useful context for how much work
 | Write safety and security access | 15% | 50% | 20% | Real seed/key, KOEO/voltage checks, full snapshots, read-back verification, rollback, restore whitelist |
 | CLI and profiles | 8% | 80% | 55% | Fix multi-bit profile writes, VIN guard, atomic apply, HVAC/`ecu-info`/output formats |
 | TUI diagnostics | 8% | 65% | 35% | Adapter connect, background polling, missing fields, export/help/persistence, error propagation, tests |
-| Emulator | 5% | 50% | 45% | Multi-frame requests, `0x27`/`0x2E`, session/security state, fault injection |
-| Tests / CI / hardware validation | 6% | 30% | 20% | CLI/TUI/integration tests, CI, HIL validation, fixtures |
+| Emulator | 5% | 100% | 100% | Complete: multi-frame requests, `0x27`/`0x2E`, session/security state, fault injection, configurable scenarios |
+| Tests / CI / hardware validation | 6% | 75% | 60% | TUI tests and HIL validation |
 | Docs and packaging | 4% | 75% | 45% | Align docs with actual CLI, correct phase claims, release packaging |
-| **Total** | **100%** | **60%** | **36%** | |
+| **Total** | **100%** | **65%** | **41%** | |
 
 ### Summary
 
-- **60% built** — the implementation surface exists.
-- **36% done / validated** — meets acceptance criteria with evidence.
+- **65% built** — the implementation surface exists.
+- **41% done / validated** — meets acceptance criteria with evidence.
 - **~24 percentage points** are built but not yet trustworthy.
-- **~40 percentage points** are missing or only partially implemented.
+- **~35 percentage points** are missing or only partially implemented.
 
-> The project is approximately **60% built** and **36% validated**. The read-only path is usable; the write path is still experimental and not safe for production use.
+> The project is approximately **65% built** and **41% validated**. The read-only path is usable; the write path is still experimental and not safe for production use.
 
 ### Status legend
 
@@ -317,7 +317,7 @@ Cross-module status table:
 
 `faraday-emu` is a standalone process that creates a virtual serial port (PTY) and speaks the full ELM327/STN text protocol. It exercises the **complete 5-layer stack** — including `VLinkerFs`, baud rate configuration, and AT/STN command parsing — identical to a real adapter. No OBD-II adapter or vehicle connection is required.
 
-> 🟡 Current coverage is read-only. The emulator does not yet implement UDS `0x27` (SecurityAccess) or `0x2E` (WriteDataByIdentifier), so write, restore, and profile paths cannot be tested against it.
+It reassembles multi-frame requests, tracks diagnostic session and security access, accepts `0x27` seed/key and `0x2E` writes (with in-memory block state), and can inject transport faults. Write, restore, and profile paths are covered end to end by `crates/faraday-cli/tests/emulator_integration.rs`.
 
 ```bash
 # Terminal 1 — start the emulator (prints slave device path, creates symlink)
@@ -329,19 +329,26 @@ faraday --adapter /tmp/faraday-dev read-dtc
 faraday --adapter /tmp/faraday-dev live 0C,05,0D
 faraday --adapter /tmp/faraday-dev read-did --module pcm F190
 faraday --adapter /tmp/faraday-dev session --module pcm extended
+faraday --adapter /tmp/faraday-dev asbuilt write --module bcm \
+  --feature drl_enabled --value false --yes
 ```
 
 Omit `--link` to use the raw `/dev/pts/N` path printed on stdout. The emulator removes the symlink automatically on Ctrl-C or SIGTERM.
 
-**Simulated values:**
+**Scenario and fault options:**
 
-| Data | Value |
-|---|---|
-| VIN | `1FA6P8TH5H5123456` |
-| Engine RPM | 800 rpm |
-| Coolant temp | 65 °C |
-| Stored / pending / permanent DTCs | None |
-| Control module voltage | 14.26 V |
+```bash
+# Override values directly
+faraday-emu --link /tmp/faraday-dev --vin 3FA6P0H7XHR123456 --rpm 2500 --voltage 12.6
+
+# Or load them from a scenario file (YAML; JSON is accepted)
+faraday-emu --link /tmp/faraday-dev --scenario examples/emulator-scenario.yml
+
+# Inject faults: none, timeout, negative, pending, bus-error
+faraday-emu --link /tmp/faraday-dev --fault timeout
+```
+
+Command-line flags take precedence over scenario-file values. The default VIN is `1FA6P8TH5H5123456`; RPM and voltage are jittered per reading around the configured base (800 rpm and 14.1 V). Deterministic read exchanges are replayed from `tests/fixtures/`.
 
 ### Prerequisites
 
