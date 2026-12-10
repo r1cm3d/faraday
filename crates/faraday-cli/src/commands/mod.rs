@@ -1,11 +1,7 @@
 //! CLI command dispatch.
 
 use anyhow::Result;
-use faraday_core::{
-    commands::CommandExecutor,
-    link::{vlinker::VLinkerFs, LinkLayer},
-    transport::isotp::IsoTp,
-};
+use faraday_core::{commands::CommandExecutor, link::LinkLayer, transport::isotp::IsoTp};
 
 pub mod asbuilt;
 pub mod asbuilt_write;
@@ -18,11 +14,10 @@ pub mod read_dtc;
 pub mod session;
 pub mod vin;
 
-/// Opens the vLinker FS adapter at `adapter_path` and returns a ready [`CommandExecutor`].
+/// Opens the adapter at `adapter_path` with automatic STN/ELM327 detection and returns a ready executor.
 pub type AppExecutor = CommandExecutor<IsoTp<Box<dyn LinkLayer>>>;
 
 pub async fn create_executor(adapter_path: String) -> Result<AppExecutor> {
-    let mut vlinker = VLinkerFs::with_port_name(&adapter_path)?;
-    vlinker.connect().await?;
-    Ok(CommandExecutor::new(IsoTp::new(Box::new(vlinker))))
+    let link = faraday_core::link::open_adapter(&adapter_path).await?;
+    Ok(CommandExecutor::new(IsoTp::new(Box::new(link))))
 }

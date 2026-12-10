@@ -6,6 +6,8 @@ ELM327 AT commands for Ford-specific functionality including automatic
 MS-CAN/HS-CAN switching.
 */
 
+use crate::link::adapter::{classify_identity, AdapterInfo};
+use crate::link::CommandInterface;
 use crate::{CanBus, CanFrame, CanId, Error, Result};
 use async_trait::async_trait;
 use std::time::Duration;
@@ -48,7 +50,7 @@ impl VLinkerFs {
         })
     }
 
-    async fn send_command(&mut self, command: &str) -> Result<String> {
+    async fn send_command_text(&mut self, command: &str) -> Result<String> {
         let port = self
             .port
             .as_mut()
@@ -101,15 +103,27 @@ impl VLinkerFs {
         Ok(last_line)
     }
 
-    async fn initialize(&mut self) -> Result<()> {
-        self.send_command("ATZ").await?;
+    /// Asks the adapter to identify itself without running the full STN init.
+    pub async fn probe(&mut self) -> Result<AdapterInfo> {
+        let sti = self.send_command_text("STI").await.unwrap_or_default();
+        let ati = self.send_command_text("ATI").await.unwrap_or_default();
+        classify_identity(&sti, &ati)
+    }
 
-        let version = self.send_command("STI").await?;
+    async fn initialize(&mut self) -> Result<()> {
+        self.send_command_text("ATZ").await?;
+
+        let version = self.send_command_text("STI").await?;
         debug!("vLinker FS version: {}", version);
 
-        self.send_command("STSLBRP").await?;
-
-        self.send_command("STFAP").await?;
+        // Optional STN-only commands: adapters without them answer '?' and the
+        // init continues rather than failing the whole connection.
+        for optional in ["STSLBRP", "STFAP"] {
+            let response = self.send_command_text(optional).await?;
+            if response.contains('?') {
+                debug!("adapter does not support {}; continuing", optional);
+            }
+        }
 
         Ok(())
     }
@@ -118,6 +132,13 @@ impl VLinkerFs {
 impl Default for VLinkerFs {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[async_trait]
+impl CommandInterface for VLinkerFs {
+    async fn send_command(&mut self, command: &str) -> Result<String> {
+        self.send_command_text(command).await
     }
 }
 
@@ -152,13 +173,13 @@ impl super::LinkLayer for VLinkerFs {
             data_hex
         );
 
-        self.send_command(&command).await?;
+        self.send_command_text(&command).await?;
         Ok(())
     }
 
     async fn receive_frame(&mut self) -> Result<CanFrame> {
         for _ in 0..MAX_RECEIVE_RETRIES {
-            let response = self.send_command("STRX").await?;
+            let response = self.send_command_text("STRX").await?;
 
             if response.trim().is_empty() {
                 tokio::time::sleep(Duration::from_millis(10)).await;
@@ -188,7 +209,7 @@ impl super::LinkLayer for VLinkerFs {
             CanBus::MsCan => "STCP 25", // MS-CAN protocol
         };
 
-        self.send_command(command).await?;
+        self.send_command_text(command).await?;
         self.current_bus = Some(bus);
 
         debug!("Switched to {:?}", bus);

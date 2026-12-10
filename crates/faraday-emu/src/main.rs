@@ -79,6 +79,19 @@ struct Args {
         help = "Refuse one write after the first N successful ones (tests profile rollback)"
     )]
     fail_write_after: Option<usize>,
+
+    #[arg(
+        long,
+        help = "Answer '?' to all STN commands so auto-detection selects the ELM327 path"
+    )]
+    elm_only: bool,
+
+    #[arg(
+        long,
+        value_name = "TEXT",
+        help = "Override the adapter identification string (STI/ATI)"
+    )]
+    identity: Option<String>,
 }
 
 #[tokio::main]
@@ -118,7 +131,7 @@ async fn main() -> Result<()> {
     let _cleanup = pair.cleanup;
     let async_fd = AsyncFd::new(pair.master).context("Failed to register PTY with tokio")?;
 
-    let mut handler = EcuHandler::with_config(args.fault, config);
+    let mut handler = EcuHandler::with_options(args.fault, config, args.elm_only, args.identity);
     let mut sigterm = signal::unix::signal(signal::unix::SignalKind::terminate())
         .context("Failed to install SIGTERM handler")?;
 

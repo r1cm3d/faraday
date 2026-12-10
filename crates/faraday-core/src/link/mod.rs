@@ -13,7 +13,23 @@ for the transport layer to send and receive CAN frames.
 use crate::{CanBus, CanFrame, Result};
 use async_trait::async_trait;
 
+pub mod adapter;
+pub mod elm327;
+pub mod socketcan;
 pub mod vlinker;
+
+pub use adapter::{open_adapter, AdapterInfo, AdapterKind, AdapterLink};
+
+/// Text-command interface shared by STN and ELM327 serial adapters.
+///
+/// Both adapter families speak a line-oriented command/response protocol
+/// terminated by a `>` prompt; this trait lets detection code talk to an
+/// adapter before deciding which concrete driver owns it.
+#[async_trait]
+pub trait CommandInterface: Send {
+    /// Sends one command line and returns the adapter's response text.
+    async fn send_command(&mut self, command: &str) -> Result<String>;
+}
 
 /// Hardware abstraction for a physical OBD-II adapter.
 #[async_trait]

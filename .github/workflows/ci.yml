@@ -26,6 +26,9 @@ jobs:
       - name: Install system dependencies
         run: sudo apt-get update && sudo apt-get install -y libudev-dev pkg-config
 
+      - name: Create SocketCAN loopback interface
+        run: sudo modprobe vcan && sudo ip link add dev vcan0 type vcan
+
       - name: Check formatting
         run: cargo fmt --all -- --check
 
