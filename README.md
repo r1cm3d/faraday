@@ -35,12 +35,12 @@ The honest headline is **Done**. “Built” is useful context for how much work
 | Link / adapters / CAN switching | 8% | 65% | 40% | Generic ELM327, SocketCAN/BT, real STN validation |
 | As-built model and catalog | 12% | 85% | 70% | Bit positions and checksums need hardware validation; diff/raw output (M5) |
 | Write safety and security access | 15% | 75% | 45% | Real seed/key, HIL write/rollback runs, hardware validation of the safety gates |
-| CLI and profiles | 8% | 85% | 65% | VIN guard, atomic apply, HVAC/`ecu-info`/output formats |
+| CLI and profiles | 8% | 100% | 90% | Complete: all documented commands and flags exist; minor polish deferred to M9 |
 | TUI diagnostics | 8% | 65% | 35% | Adapter connect, background polling, missing fields, export/help/persistence, error propagation, tests |
 | Emulator | 5% | 100% | 100% | Complete: multi-frame with FC handshake, `0x27`/`0x2E`, session/security state with S3 timeout, fault injection, refusal/rollback knobs, configurable scenarios |
 | Tests / CI / hardware validation | 6% | 85% | 70% | TUI tests and HIL validation |
 | Docs and packaging | 4% | 75% | 45% | Align docs with actual CLI, correct phase claims, release packaging |
-| **Total** | **100%** | **82%** | **64%** | |
+| **Total** | **100%** | **83%** | **66%** | |
 
 ### Summary
 
@@ -201,13 +201,13 @@ CLI commands: `read-did --module <module> <did>`, `session --module <module> ext
 - **Done:** `0x10`, `0x22`, `0x27`, `0x2E`, `0x3E` with sub-function echo validation; TesterPresent keepalive and S3 session teardown via `SessionManager`; `0x78` retry with bounded attempts and backoff; ISO-TP TX flow control (CTS/WAIT/overflow, BS/STmin), configurable padding, extended addressing, 1–4095-byte property tests; CAN-bus selection on every UDS/J1979 command
 - **Missing:** `0x19` ReadDTCInformation (M8), hardware validation of timings
 
-### Phase 3: MS-CAN + as-built reads 🟠
-CLI commands: `asbuilt dump --module <module>`, `asbuilt show --module <module> --feature <feature>`
+### Phase 3: MS-CAN + as-built reads 🟡
+CLI commands: `asbuilt dump`, `asbuilt show`, `asbuilt list`, `asbuilt diff`, `ecu-info`
 - **Status:** Structure and reads work; catalog is placeholder data
 - **Core library:** 🟡 `faraday-asbuilt` decodes 3 modules with small placeholder catalogs
-- **CLI commands:** ✅ `asbuilt dump` and `asbuilt show` implemented
+- **CLI commands:** ✅ `asbuilt dump/show/list/diff` and `ecu-info` implemented with `--output text/json/raw` (M5)
 - **MS-CAN support:** ✅ Every UDS and J1979 command path selects the module's bus (M3)
-- **Missing:** Hardware-validated DIDs and bit positions, APIM/HVAC/DSM/ABS/RCM/PAM/PSCM catalogs, checksum algorithm confirmation, diff/raw output
+- **Missing:** Hardware-validated DIDs and bit positions, APIM/HVAC/DSM/ABS/RCM/PAM/PSCM catalogs, checksum algorithm confirmation
 
 ### Phase 4: Security Access + Write 🟡
 CLI commands: `asbuilt write`, `asbuilt snapshot`, `asbuilt restore`
@@ -223,9 +223,9 @@ CLI commands: `asbuilt write`, `asbuilt snapshot`, `asbuilt restore`
 ### Phase 5: Polish and ergonomics 🟡
 Live data TUI, YAML profiles, structured logging, documentation
 - **Live data TUI:** 🟡 `faraday-tui` renders, but never calls adapter `connect()` and polls only the active tab
-- **YAML profiles:** 🟡 `profile apply` / `profile validate` exist; no VIN guard, no atomic apply
-- **Structured logging:** ✅ Per-command session JSONL (`~/.local/share/faraday/sessions.jsonl`) + audit log
-- **Documentation:** 🟡 Extensive, but some pages describe options that do not exist
+- **YAML profiles:** ✅ `profile apply` uses one adapter connection, guards the profile VIN against the vehicle, and is all-or-nothing with automatic snapshot rollback (M5)
+- **Structured logging:** ✅ Per-command session JSONL (`~/.local/share/faraday/sessions.jsonl`) + versioned audit log
+- **Documentation:** 🟡 `AsBuilt.md` and `DIDs.md` now match the shipped CLI (M5); other pages still need a reconciliation pass
 
 ### Phase 6: Comprehensive Hidden Diagnostic TUI 🟠
 

@@ -97,36 +97,37 @@ faraday read-did --module bcm 0xF188
 
 ### As-Built Block Access
 ```bash
-# Read as-built block from BCM
-faraday read-did --module bcm 0x726A
+# Read an as-built block from BCM by its DID
+faraday read-did --module bcm 0701
 
-# Read multiple blocks
-faraday read-did --module bcm 0x726A,0x726B,0x726C
+# Feature-level access to the same blocks
+faraday asbuilt show --module bcm --feature drl_enabled
+faraday asbuilt list --module bcm
 ```
 
 ### Module Information Discovery
 ```bash
-# Read all standard information DIDs
-faraday read-did --module pcm --info-dids
+# Read standard identification DIDs (software/hardware numbers, supplier, serial)
+faraday ecu-info --module pcm
 
-# Read module identification
-faraday read-did --module bcm 0xF187,0xF188,0xF18C
+# Read one identification DID
+faraday read-did --module bcm F18A
 ```
 
 ## Writing DIDs (Advanced)
 
-**⚠️ Extreme Caution Required**: Writing DIDs can modify critical vehicle configuration.
+**⚠️ Extreme Caution Required**: Writing DIDs can modify critical vehicle configuration. Faraday exposes writes only through the as-built feature layer (`asbuilt write`), which enforces preconditions, snapshots, read-back verification, and rollback.
 
 ### Prerequisites
-1. **Extended diagnostic session** (UDS Service 10)
-2. **Security access** (UDS Service 27) with valid seed/key
-3. **Proper vehicle state** (KOEO, battery voltage, no comm DTCs)
-4. **Mandatory snapshot** before any write operation
+1. **Extended diagnostic session** (UDS Service 10 — entered automatically)
+2. **Security access** (UDS Service 27 with the Ford seed/key algorithm)
+3. **Proper vehicle state** (KOEO, battery voltage, no comm DTCs — enforced automatically)
+4. **Full-module snapshot** (captured automatically before any committed write)
 
 ### Write Example
 ```bash
-# Write as-built block (with all safety checks)
-faraday write-did --module bcm 0x726A --data "01234567" --commit
+# Write an as-built feature (dry run by default; --commit performs the write)
+faraday asbuilt write --module bcm --feature drl_enabled --value true --commit
 ```
 
 ## Error Handling

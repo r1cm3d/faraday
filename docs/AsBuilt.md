@@ -42,14 +42,28 @@ Engine and transmission parameters:
 As-built blocks are read using UDS Service 22 (ReadDataByIdentifier) with specific Data Identifiers (DIDs):
 
 ```bash
-# Read specific block
-faraday read-did --module bcm 0x726-01
+# Read a raw block by DID
+faraday read-did --module bcm 0701
 
-# Dump all blocks from a module
+# Same read as bare hex or JSON
+faraday read-did --module bcm 0701 --output raw
+faraday read-did --module bcm 0701 --output json
+
+# Dump all catalogued blocks from a module (text is YAML; JSON and raw hex also available)
 faraday asbuilt dump --module bcm
+faraday asbuilt dump --module bcm --output json
 
-# Show human-readable feature status
-faraday asbuilt show --module bcm --feature drl
+# Show a human-readable feature value
+faraday asbuilt show --module bcm --feature drl_enabled
+
+# List every catalogued feature of a module with its current value
+faraday asbuilt list --module bcm
+
+# Compare the module's current state against a snapshot file
+faraday asbuilt diff --module bcm --snapshot bcm_baseline.json
+
+# Read ECU identification (part numbers, supplier, manufacturing date, serial)
+faraday ecu-info --module pcm
 ```
 
 ## Modifying As-Built Data
@@ -57,24 +71,24 @@ faraday asbuilt show --module bcm --feature drl
 **⚠️ Critical Safety Warning**: Modifying as-built data can disable safety systems, void warranties, or render modules inoperable. Always create snapshots before making changes.
 
 ### Prerequisites for Safe Modification
-1. **Engine off, ignition in KOEO** (Key On Engine Off)
-2. **Battery voltage ≥ 12.4V**
-3. **No active communication DTCs**
-4. **Mandatory snapshot creation** before any write
+1. **Engine off, ignition in KOEO** (Key On Engine Off) — enforced automatically
+2. **Battery voltage ≥ 12.4V** — enforced automatically
+3. **No active communication DTCs** — enforced automatically
+4. **Full-module snapshot** — captured automatically before every committed write
 
 ### Write Process
-1. **Security Access**: Authenticate with the module using Service 27
-2. **Snapshot**: Create timestamped backup of current configuration
-3. **Validation**: Verify the target block/byte/bit is known and safe
-4. **Write**: Use UDS Service 2E (WriteDataByIdentifier)
-5. **Verification**: Read back and confirm the change
+1. **Preconditions**: KOEO, voltage, and DTC state are verified first
+2. **Security Access**: The module is authenticated with Service 27
+3. **Snapshot**: Every catalogued block of the module is captured
+4. **Write**: UDS Service 2E (WriteDataByIdentifier) with rate limiting
+5. **Verification**: The block is read back; on mismatch the original bytes are restored
 
 ```bash
-# Example: Enable DRL (with safety checks)
-faraday asbuilt write --module bcm --block 726-01 --byte 3 --bit 2 --value 1 --commit
+# Example: enable DRL (dry run by default; --commit performs the write)
+faraday asbuilt write --module bcm --feature drl_enabled --value true
 
-# Restore from snapshot if needed
-faraday asbuilt restore snapshot_20260507_143022.yml
+# Restore from a snapshot if needed (also dry-run by default)
+faraday asbuilt restore bcm_baseline.json --commit
 ```
 
 ## Safety Mechanisms in Faraday
