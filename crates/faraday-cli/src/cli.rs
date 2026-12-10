@@ -125,6 +125,48 @@ pub enum Commands {
         session: SessionArg,
     },
 
+    #[command(
+        name = "freeze-frame",
+        about = "Read a freeze frame (Mode 02) snapshot for a PID"
+    )]
+    FreezeFrame {
+        #[arg(long, value_enum, default_value = "pcm", help = "Target module")]
+        module: ModuleArg,
+
+        #[arg(help = "PID hex value (e.g., 0C)")]
+        pid: String,
+
+        #[arg(long, value_enum, default_value = "text", help = "Output format")]
+        output: OutputFormat,
+    },
+
+    #[command(
+        name = "obd-monitoring",
+        about = "Read on-board monitoring test results (Mode 06) for a monitor ID"
+    )]
+    ObdMonitoring {
+        #[arg(long, value_enum, default_value = "pcm", help = "Target module")]
+        module: ModuleArg,
+
+        #[arg(help = "Monitor ID (MID) hex value (e.g., 21)")]
+        mid: String,
+
+        #[arg(long, value_enum, default_value = "text", help = "Output format")]
+        output: OutputFormat,
+    },
+
+    #[command(
+        name = "cal-info",
+        about = "Read calibration identifiers and verification numbers (Mode 09)"
+    )]
+    CalInfo {
+        #[arg(long, value_enum, default_value = "pcm", help = "Target module")]
+        module: ModuleArg,
+
+        #[arg(long, value_enum, default_value = "text", help = "Output format")]
+        output: OutputFormat,
+    },
+
     #[command(name = "asbuilt", about = "Read as-built module configuration")]
     Asbuilt {
         #[command(subcommand)]

@@ -531,6 +531,41 @@ impl SimulatedEcu {
                 }
                 Some(resp)
             }
+            0x02 if payload.len() >= 2 => {
+                let mut resp = vec![0x42];
+                let pid = payload[1];
+                resp.push(pid);
+                resp.extend(self.pid_bytes(pid));
+                Some(resp)
+            }
+            0x05 if payload.len() >= 2 => {
+                let sensor = payload[1];
+                if !(1..=8).contains(&sensor) {
+                    return None;
+                }
+                let mv = self.state.jitter(450.0, 60.0).clamp(0.0, 1200.0) as u16;
+                Some(vec![0x45, sensor, (mv >> 8) as u8, (mv & 0xFF) as u8, 0x80])
+            }
+            0x06 if payload.len() >= 2 => {
+                let mid = payload[1];
+                let mut resp = vec![0x46, mid];
+                for tid in 1..=3u8 {
+                    let value = self.state.rng.gen_range(100..=1500);
+                    let max = self.state.rng.gen_range(1500..=2500);
+                    resp.extend_from_slice(&[
+                        tid,
+                        0x02,
+                        (value >> 8) as u8,
+                        (value & 0xFF) as u8,
+                        0xFF,
+                        0xFF,
+                        (max >> 8) as u8,
+                        (max & 0xFF) as u8,
+                    ]);
+                }
+                Some(resp)
+            }
+            0x08 if payload.len() >= 2 => Some(vec![0x48, payload[1]]),
             0x03 => {
                 let mut resp = vec![0x43, self.config.stored_dtcs.len() as u8];
                 for code in &self.config.stored_dtcs {
@@ -545,6 +580,18 @@ impl SimulatedEcu {
             0x09 if payload.len() >= 2 && payload[1] == 0x02 => {
                 let mut resp = vec![0x49, 0x02, 0x01];
                 resp.extend_from_slice(self.config.vin.as_bytes());
+                Some(resp)
+            }
+            0x09 if payload.len() >= 2 && payload[1] == 0x04 => {
+                let mut calid = b"FORD-KR3T-14C204".to_vec();
+                calid.resize(16, 0);
+                let mut resp = vec![0x49, 0x04, 0x01];
+                resp.extend_from_slice(&calid);
+                Some(resp)
+            }
+            0x09 if payload.len() >= 2 && payload[1] == 0x06 => {
+                let mut resp = vec![0x49, 0x06, 0x01];
+                resp.extend_from_slice(&[0xDE, 0xAD, 0xBE, 0xEF]);
                 Some(resp)
             }
             0x0A => Some(vec![0x4A, 0x00]),
@@ -1417,6 +1464,53 @@ mod tests {
         send_request(&mut ecu, 0x726, &[0x22, 0x07, 0x01]);
         let second_read = drain_iso_tp(&mut ecu, 0x726);
         assert_eq!(&second_read[3..], &new_data);
+    }
+
+    #[test]
+    fn responds_to_freeze_frame_request() {
+        let mut ecu = SimulatedEcu::new();
+        send_request(&mut ecu, 0x7DF, &[0x02, 0x0C]);
+        let response = drain_iso_tp(&mut ecu, 0x7DF);
+        assert_eq!(response[..2], [0x42, 0x0C]);
+        assert_eq!(response.len(), 4, "PID + 2 RPM data bytes");
+    }
+
+    #[test]
+    fn responds_to_o2_sensor_request() {
+        let mut ecu = SimulatedEcu::new();
+        send_request(&mut ecu, 0x7DF, &[0x05, 0x01]);
+        let response = drain_iso_tp(&mut ecu, 0x7DF);
+        assert_eq!(response[..2], [0x45, 0x01]);
+        assert_eq!(response.len(), 5);
+    }
+
+    #[test]
+    fn responds_to_monitoring_request_with_three_results() {
+        let mut ecu = SimulatedEcu::new();
+        send_request(&mut ecu, 0x7DF, &[0x06, 0x21]);
+        let response = drain_iso_tp(&mut ecu, 0x7DF);
+        assert_eq!(response[..2], [0x46, 0x21]);
+        assert_eq!(response.len(), 2 + 3 * 8);
+    }
+
+    #[test]
+    fn responds_to_control_operation_with_tid_echo() {
+        let mut ecu = SimulatedEcu::new();
+        send_request(&mut ecu, 0x7DF, &[0x08, 0x01, 0x02]);
+        assert_eq!(drain_iso_tp(&mut ecu, 0x7DF), vec![0x48, 0x01]);
+    }
+
+    #[test]
+    fn responds_to_calid_and_cvn_requests() {
+        let mut ecu = SimulatedEcu::new();
+        send_request(&mut ecu, 0x7DF, &[0x09, 0x04]);
+        let response = drain_iso_tp(&mut ecu, 0x7DF);
+        assert_eq!(response[..3], [0x49, 0x04, 0x01]);
+        assert_eq!(&response[3..], b"FORD-KR3T-14C204");
+
+        send_request(&mut ecu, 0x7DF, &[0x09, 0x06]);
+        let response = drain_iso_tp(&mut ecu, 0x7DF);
+        assert_eq!(response, vec![0x49, 0x06, 0x01, 0xDE, 0xAD, 0xBE, 0xEF]);
     }
 
     #[test]

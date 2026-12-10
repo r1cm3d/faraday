@@ -317,6 +317,78 @@ fn profile_apply_writes_feature() {
 }
 
 #[test]
+fn freeze_frame_reads_pid_data() {
+    let emu = Emulator::spawn("none");
+
+    let json = emu.run(&["freeze-frame", "--module", "pcm", "0C", "--output", "json"]);
+    assert_success(&json, "freeze-frame");
+    let parsed: serde_json::Value = serde_json::from_str(&text(&json)).expect("valid JSON");
+    assert_eq!(parsed["pid"], 12, "PID 0x0C serializes as 12");
+    assert!(
+        parsed["interpreted_value"].is_number(),
+        "RPM freeze frame must be interpreted: {parsed}"
+    );
+
+    let raw = emu.run(&["freeze-frame", "--module", "pcm", "0C", "--output", "raw"]);
+    assert_success(&raw, "freeze-frame --output raw");
+    assert_eq!(text(&raw).trim().len(), 4, "raw freeze frame is 2 bytes");
+}
+
+#[test]
+fn obd_monitoring_lists_test_results() {
+    let emu = Emulator::spawn("none");
+
+    let out = emu.run(&["obd-monitoring", "--module", "pcm", "21"]);
+    assert_success(&out, "obd-monitoring");
+    let body = text(&out);
+    assert!(body.contains("TID 01"), "first test missing:\n{body}");
+    assert!(body.contains("TID 03"), "third test missing:\n{body}");
+
+    let json = emu.run(&[
+        "obd-monitoring",
+        "--module",
+        "pcm",
+        "21",
+        "--output",
+        "json",
+    ]);
+    assert_success(&json, "obd-monitoring --output json");
+    let parsed: serde_json::Value = serde_json::from_str(&text(&json)).expect("valid JSON");
+    assert_eq!(parsed.as_array().expect("results array").len(), 3);
+}
+
+#[test]
+fn cal_info_reads_calid_and_cvn() {
+    let emu = Emulator::spawn("none");
+
+    let out = emu.run(&["cal-info", "--module", "pcm"]);
+    assert_success(&out, "cal-info");
+    let body = text(&out);
+    assert!(body.contains("FORD-KR3T-14C204"), "CalID missing:\n{body}");
+    assert!(body.contains("DEADBEEF"), "CVN missing:\n{body}");
+
+    let json = emu.run(&["cal-info", "--module", "pcm", "--output", "json"]);
+    assert_success(&json, "cal-info --output json");
+    let parsed: serde_json::Value = serde_json::from_str(&text(&json)).expect("valid JSON");
+    assert_eq!(parsed["cal_ids"][0], "FORD-KR3T-14C204");
+    assert_eq!(parsed["cvns"][0], "DEADBEEF");
+}
+
+#[test]
+fn read_dtc_shows_catalog_descriptions() {
+    let emu = Emulator::spawn_with(&["--fault", "none", "--stored-dtc", "P0300"]);
+
+    let out = emu.run(&["read-dtc", "--module", "pcm"]);
+    assert_success(&out, "read-dtc");
+    let body = text(&out);
+    assert!(body.contains("P0300"), "code missing from output:\n{body}");
+    assert!(
+        body.contains("Random/Multiple Cylinder Misfire Detected"),
+        "SAE J2012 description missing (catalog lookup not wired):\n{body}"
+    );
+}
+
+#[test]
 fn timeout_fault_surfaces_as_error() {
     let emu = Emulator::spawn("timeout");
     let out = emu.run(&["vin"]);

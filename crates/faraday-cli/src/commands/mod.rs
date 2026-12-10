@@ -5,9 +5,12 @@ use faraday_core::{commands::CommandExecutor, link::LinkLayer, transport::isotp:
 
 pub mod asbuilt;
 pub mod asbuilt_write;
+pub mod cal_info;
 pub mod clear_dtc;
 pub mod ecu_info;
+pub mod freeze_frame;
 pub mod live;
+pub mod obd_monitoring;
 pub mod profile;
 pub mod read_did;
 pub mod read_dtc;

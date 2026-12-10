@@ -9,6 +9,7 @@ All protocols operate over the ISO-TP transport layer and are independent
 of the underlying CAN hardware.
 */
 
+pub mod dtc_catalog;
 pub mod j1979;
 pub mod seed_key;
 pub mod uds;

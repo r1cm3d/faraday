@@ -78,6 +78,19 @@ async fn run_command(args: Args) -> Result<()> {
         Commands::Session { module, session } => {
             commands::session::execute(args.adapter, module, session).await
         }
+        Commands::FreezeFrame {
+            module,
+            pid,
+            output,
+        } => commands::freeze_frame::execute(args.adapter, module, pid, output).await,
+        Commands::ObdMonitoring {
+            module,
+            mid,
+            output,
+        } => commands::obd_monitoring::execute(args.adapter, module, mid, output).await,
+        Commands::CalInfo { module, output } => {
+            commands::cal_info::execute(args.adapter, module, output).await
+        }
         Commands::Asbuilt { action } => commands::asbuilt::execute(args.adapter, action).await,
         Commands::Profile { action } => commands::profile::execute(args.adapter, action).await,
     }
@@ -106,6 +119,9 @@ fn command_label(cmd: &Commands) -> String {
         Commands::Live { .. } => "live".to_string(),
         Commands::Vin { .. } => "vin".to_string(),
         Commands::ReadDid { did, .. } => format!("read-did {}", did),
+        Commands::FreezeFrame { pid, .. } => format!("freeze-frame {}", pid),
+        Commands::ObdMonitoring { mid, .. } => format!("obd-monitoring {}", mid),
+        Commands::CalInfo { .. } => "cal-info".to_string(),
         Commands::EcuInfo { module, .. } => format!("ecu-info {}", module_name(module)),
         Commands::Session { .. } => "session".to_string(),
         Commands::Asbuilt { action } => match action {

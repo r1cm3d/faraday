@@ -118,7 +118,7 @@ impl Dtc {
             "{}{:X}{:X}{:02X}",
             prefix, first_digit, second_digit, third_fourth_digits
         );
-        let description = format!("Diagnostic Trouble Code {}", code);
+        let description = crate::protocol::dtc_catalog::description_or_generic(&code);
 
         Ok(Dtc { code, description })
     }
@@ -280,6 +280,32 @@ impl PidValue {
     }
 }
 
+/// One on-board monitoring test result (Mode 06).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MonitorTestResult {
+    /// Test identifier within the monitor.
+    pub tid: u8,
+    /// Unit and scaling code for the test value (SAE J1979 unit table).
+    pub unit: u8,
+    /// Measured test value.
+    pub value: u16,
+    /// Minimum legal limit (`0xFFFF` = not reported).
+    pub min: Option<u16>,
+    /// Maximum legal limit (`0xFFFF` = not reported).
+    pub max: Option<u16>,
+}
+
+/// One O2 sensor reading (Mode 05).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct O2SensorReading {
+    /// The requested sensor number (1-based).
+    pub sensor: u8,
+    /// Rich/lean sensor voltage in volts.
+    pub voltage: f64,
+    /// Short-term fuel trim in percent.
+    pub trim: f64,
+}
+
 /// Low-level J1979 (OBD-II) protocol driver.
 pub struct J1979<'a, T: IsoTpTransport> {
     transport: &'a mut T,
@@ -424,6 +450,224 @@ impl<'a, T: IsoTpTransport> J1979<'a, T> {
         self.parse_dtc_response(0x0A, &response)
     }
 
+    /// Reads a freeze frame (Mode 02) snapshot for `pid` from the ECU at `response_id`.
+    ///
+    /// Freeze frames capture the conditions present when a DTC was confirmed.
+    pub async fn read_freeze_frame(
+        &mut self,
+        request_id: CanId,
+        response_id: CanId,
+        pid: Pid,
+    ) -> Result<PidValue> {
+        self.pid_data_length(pid)?;
+        debug!("Reading freeze frame PID {:#04X}", pid.0);
+
+        let request = vec![0x02, pid.0];
+        let response = self
+            .transport
+            .request_response(request_id, response_id, &request)
+            .await?;
+
+        if response.len() >= 3 && response[0] == 0x7F {
+            return Err(self.negative_response_error(0x02, &response));
+        }
+        if response.len() < 3 || response[0] != 0x42 || response[1] != pid.0 {
+            return Err(Error::invalid_data(format!(
+                "Invalid Mode 02 response for PID {:#04X}",
+                pid.0
+            )));
+        }
+
+        let length = self.pid_data_length(pid)?;
+        if response.len() < 2 + length {
+            return Err(Error::invalid_data(format!(
+                "Mode 02 response truncated for PID {:#04X}",
+                pid.0
+            )));
+        }
+
+        Ok(PidValue::new(pid, response[2..2 + length].to_vec()))
+    }
+
+    /// Reads one O2 sensor monitoring result (Mode 05) from the ECU at `response_id`.
+    pub async fn read_o2_sensor(
+        &mut self,
+        request_id: CanId,
+        response_id: CanId,
+        sensor: u8,
+    ) -> Result<O2SensorReading> {
+        if !(1..=8).contains(&sensor) {
+            return Err(Error::invalid_data(format!(
+                "O2 sensor number must be 1-8 (got {sensor})"
+            )));
+        }
+        debug!("Reading O2 sensor {} monitoring data", sensor);
+
+        let request = vec![0x05, sensor];
+        let response = self
+            .transport
+            .request_response(request_id, response_id, &request)
+            .await?;
+
+        if response.len() >= 3 && response[0] == 0x7F {
+            return Err(self.negative_response_error(0x05, &response));
+        }
+        if response.len() < 5 || response[0] != 0x45 || response[1] != sensor {
+            return Err(Error::invalid_data(format!(
+                "Invalid Mode 05 response for sensor {sensor}"
+            )));
+        }
+
+        let voltage_mv = ((response[2] as u16) << 8) | response[3] as u16;
+        let trim = (response[4] as f64 - 128.0) * 100.0 / 128.0;
+        Ok(O2SensorReading {
+            sensor,
+            voltage: voltage_mv as f64 / 1000.0,
+            trim,
+        })
+    }
+
+    /// Reads on-board monitoring test results (Mode 06) for `mid` from the ECU at `response_id`.
+    pub async fn read_monitoring_results(
+        &mut self,
+        request_id: CanId,
+        response_id: CanId,
+        mid: u8,
+    ) -> Result<Vec<MonitorTestResult>> {
+        debug!("Reading monitoring test results for MID {:#04X}", mid);
+
+        let request = vec![0x06, mid];
+        let response = self
+            .transport
+            .request_response(request_id, response_id, &request)
+            .await?;
+
+        if response.len() >= 3 && response[0] == 0x7F {
+            return Err(self.negative_response_error(0x06, &response));
+        }
+        if response.len() < 2 || response[0] != 0x46 || response[1] != mid {
+            return Err(Error::invalid_data(format!(
+                "Invalid Mode 06 response for MID {:#04X}",
+                mid
+            )));
+        }
+
+        let mut results = Vec::new();
+        let mut offset = 2;
+        while offset + 8 <= response.len() {
+            let min = u16::from_be_bytes([response[offset + 4], response[offset + 5]]);
+            let max = u16::from_be_bytes([response[offset + 6], response[offset + 7]]);
+            results.push(MonitorTestResult {
+                tid: response[offset],
+                unit: response[offset + 1],
+                value: u16::from_be_bytes([response[offset + 2], response[offset + 3]]),
+                min: (min != 0xFFFF).then_some(min),
+                max: (max != 0xFFFF).then_some(max),
+            });
+            offset += 8;
+        }
+
+        if results.is_empty() {
+            return Err(Error::invalid_data(format!(
+                "Mode 06 response for MID {:#04X} carries no test results",
+                mid
+            )));
+        }
+        Ok(results)
+    }
+
+    /// Requests an on-board control operation (Mode 08) from the ECU at `response_id`.
+    ///
+    /// Control operations make the vehicle actuate hardware; callers must ensure
+    /// the vehicle is in a safe state before invoking this.
+    pub async fn control_operation(
+        &mut self,
+        request_id: CanId,
+        response_id: CanId,
+        tid: u8,
+        data: &[u8],
+    ) -> Result<()> {
+        debug!("Requesting control operation TID {:#04X}", tid);
+
+        let mut request = vec![0x08, tid];
+        request.extend_from_slice(data);
+        let response = self
+            .transport
+            .request_response(request_id, response_id, &request)
+            .await?;
+
+        if response.len() >= 3 && response[0] == 0x7F {
+            return Err(self.negative_response_error(0x08, &response));
+        }
+        if response.len() < 2 || response[0] != 0x48 || response[1] != tid {
+            return Err(Error::invalid_data(format!(
+                "Invalid Mode 08 response for TID {:#04X}",
+                tid
+            )));
+        }
+        Ok(())
+    }
+
+    /// Reads calibration identifiers (Mode 09 PID 04) from the ECU at `response_id`.
+    pub async fn read_calibration_ids(
+        &mut self,
+        request_id: CanId,
+        response_id: CanId,
+    ) -> Result<Vec<String>> {
+        debug!("Reading calibration identifiers");
+
+        let request = vec![0x09, 0x04];
+        let response = self
+            .transport
+            .request_response(request_id, response_id, &request)
+            .await?;
+
+        if response.len() >= 3 && response[0] == 0x7F {
+            return Err(self.negative_response_error(0x09, &response));
+        }
+        if response.len() < 3 || response[0] != 0x49 || response[1] != 0x04 {
+            return Err(Error::invalid_data("Invalid Mode 09 04 response"));
+        }
+
+        let count = response[2] as usize;
+        let records = parse_mode_09_records(&response[3..], count, 16)?;
+        let ids = records
+            .into_iter()
+            .map(|bytes| {
+                String::from_utf8(bytes)
+                    .map_err(|_| Error::invalid_data("Calibration ID is not valid ASCII"))
+                    .map(|s| s.trim_end_matches('\0').trim().to_string())
+            })
+            .collect::<Result<Vec<_>>>()?;
+        Ok(ids)
+    }
+
+    /// Reads calibration verification numbers (Mode 09 PID 06) from the ECU at `response_id`.
+    pub async fn read_cvns(
+        &mut self,
+        request_id: CanId,
+        response_id: CanId,
+    ) -> Result<Vec<String>> {
+        debug!("Reading calibration verification numbers");
+
+        let request = vec![0x09, 0x06];
+        let response = self
+            .transport
+            .request_response(request_id, response_id, &request)
+            .await?;
+
+        if response.len() >= 3 && response[0] == 0x7F {
+            return Err(self.negative_response_error(0x09, &response));
+        }
+        if response.len() < 3 || response[0] != 0x49 || response[1] != 0x06 {
+            return Err(Error::invalid_data("Invalid Mode 09 06 response"));
+        }
+
+        let count = response[2] as usize;
+        let records = parse_mode_09_records(&response[3..], count, 4)?;
+        Ok(records.into_iter().map(hex::encode_upper).collect())
+    }
+
     fn parse_mode_01_response(&self, response: &[u8], pids: &[Pid]) -> Result<Vec<PidValue>> {
         if response.len() >= 3 && response[0] == 0x7F {
             return Err(self.negative_response_error(0x01, response));
@@ -559,6 +803,21 @@ impl<'a, T: IsoTpTransport> J1979<'a, T> {
             ))),
         }
     }
+}
+
+/// Parses `count` fixed-width records out of a Mode 09 payload.
+fn parse_mode_09_records(payload: &[u8], count: usize, record_len: usize) -> Result<Vec<Vec<u8>>> {
+    let needed = count * record_len;
+    if payload.len() < needed {
+        return Err(Error::invalid_data(format!(
+            "Mode 09 response declares {count} records but carries only {} of {} needed bytes",
+            payload.len(),
+            needed
+        )));
+    }
+    Ok((0..count)
+        .map(|i| payload[i * record_len..(i + 1) * record_len].to_vec())
+        .collect())
 }
 
 #[cfg(test)]
@@ -759,5 +1018,170 @@ mod tests {
 
         assert_eq!(vin, "1FA6P8TH5H5123456");
         assert_eq!(transport.last_request().0, CanId::new(0x7E0));
+    }
+    #[tokio::test]
+    async fn reads_freeze_frame() {
+        let mut transport =
+            MockTransport::responding_with(vec![0x42, 0x0C, 0x0F, 0xA0, 0x05, 0x64]);
+        let mut j1979 = J1979::new(&mut transport);
+
+        let value = j1979
+            .read_freeze_frame(CanId::new(0x7E0), CanId::new(0x7E8), Pid::ENGINE_RPM)
+            .await
+            .unwrap();
+
+        assert_eq!(value.pid, Pid::ENGINE_RPM);
+        assert_eq!(value.interpreted_value, Some(1000.0));
+        let (request_id, _, payload) = transport.last_request();
+        assert_eq!(
+            (request_id, payload.as_slice()),
+            (CanId::new(0x7E0), [0x02, 0x0C].as_slice())
+        );
+    }
+
+    #[tokio::test]
+    async fn rejects_invalid_freeze_frame_response() {
+        let mut transport = MockTransport::responding_with(vec![0x42, 0x0D, 0x50]);
+        let mut j1979 = J1979::new(&mut transport);
+
+        let err = j1979
+            .read_freeze_frame(CanId::new(0x7E0), CanId::new(0x7E8), Pid::ENGINE_RPM)
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("Invalid Mode 02"));
+    }
+
+    #[tokio::test]
+    async fn reads_o2_sensor_monitoring() {
+        let mut transport = MockTransport::responding_with(vec![0x45, 0x01, 0x01, 0xF4, 0x80]);
+        let mut j1979 = J1979::new(&mut transport);
+
+        let reading = j1979
+            .read_o2_sensor(CanId::new(0x7E0), CanId::new(0x7E8), 1)
+            .await
+            .unwrap();
+
+        assert_eq!(reading.sensor, 1);
+        assert_eq!(reading.voltage, 0.5);
+        assert_eq!(reading.trim, 0.0);
+    }
+
+    #[tokio::test]
+    async fn rejects_o2_sensor_out_of_range() {
+        let mut transport = MockTransport::default();
+        let mut j1979 = J1979::new(&mut transport);
+
+        let err = j1979
+            .read_o2_sensor(CanId::new(0x7E0), CanId::new(0x7E8), 9)
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("1-8"));
+    }
+
+    #[tokio::test]
+    async fn reads_monitoring_test_results() {
+        let mut transport = MockTransport::responding_with(vec![
+            0x46, 0x21, 0x01, 0x02, 0x03, 0xE8, 0xFF, 0xFF, 0x05, 0xDC, 0x02, 0x02, 0x00, 0x64,
+            0xFF, 0xFF, 0x07, 0xD0,
+        ]);
+        let mut j1979 = J1979::new(&mut transport);
+
+        let results = j1979
+            .read_monitoring_results(CanId::new(0x7E0), CanId::new(0x7E8), 0x21)
+            .await
+            .unwrap();
+
+        assert_eq!(results.len(), 2);
+        assert_eq!(results[0].tid, 0x01);
+        assert_eq!(results[0].unit, 0x02);
+        assert_eq!(results[0].value, 1000);
+        assert_eq!(results[0].min, None, "0xFFFF means not reported");
+        assert_eq!(results[0].max, Some(1500));
+        assert_eq!(results[1].value, 100);
+        assert_eq!(results[1].max, Some(2000));
+    }
+
+    #[tokio::test]
+    async fn rejects_monitoring_response_without_results() {
+        let mut transport = MockTransport::responding_with(vec![0x46, 0x21]);
+        let mut j1979 = J1979::new(&mut transport);
+
+        let err = j1979
+            .read_monitoring_results(CanId::new(0x7E0), CanId::new(0x7E8), 0x21)
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("no test results"));
+    }
+
+    #[tokio::test]
+    async fn control_operation_confirms_tid_echo() {
+        let mut transport = MockTransport::responding_with(vec![0x48, 0x01]);
+        let mut j1979 = J1979::new(&mut transport);
+
+        j1979
+            .control_operation(CanId::new(0x7E0), CanId::new(0x7E8), 0x01, &[0x02])
+            .await
+            .unwrap();
+
+        assert_eq!(
+            transport.last_request().2,
+            vec![0x08, 0x01, 0x02],
+            "TID and control data must be sent"
+        );
+    }
+
+    #[tokio::test]
+    async fn control_operation_rejects_tid_mismatch() {
+        let mut transport = MockTransport::responding_with(vec![0x48, 0x02]);
+        let mut j1979 = J1979::new(&mut transport);
+
+        let err = j1979
+            .control_operation(CanId::new(0x7E0), CanId::new(0x7E8), 0x01, &[])
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("Invalid Mode 08"));
+    }
+
+    #[tokio::test]
+    async fn reads_calibration_ids() {
+        let mut calid = b"FORD-KR3T-14C204".to_vec();
+        calid.resize(16, 0);
+        let mut response = vec![0x49, 0x04, 0x01];
+        response.extend_from_slice(&calid);
+        let mut transport = MockTransport::responding_with(response);
+        let mut j1979 = J1979::new(&mut transport);
+
+        let ids = j1979
+            .read_calibration_ids(CanId::new(0x7E0), CanId::new(0x7E8))
+            .await
+            .unwrap();
+
+        assert_eq!(ids, vec!["FORD-KR3T-14C204"]);
+    }
+
+    #[tokio::test]
+    async fn rejects_calid_count_beyond_payload() {
+        let mut transport = MockTransport::responding_with(vec![0x49, 0x04, 0x02, 1, 2, 3]);
+        let mut j1979 = J1979::new(&mut transport);
+
+        let err = j1979
+            .read_calibration_ids(CanId::new(0x7E0), CanId::new(0x7E8))
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("declares 2 records"));
+    }
+
+    #[tokio::test]
+    async fn reads_cvns() {
+        let mut transport =
+            MockTransport::responding_with(vec![0x49, 0x06, 0x01, 0xDE, 0xAD, 0xBE, 0xEF]);
+        let mut j1979 = J1979::new(&mut transport);
+
+        let cvns = j1979
+            .read_cvns(CanId::new(0x7E0), CanId::new(0x7E8))
+            .await
+            .unwrap();
+
+        assert_eq!(cvns, vec!["DEADBEEF"]);
     }
 }
