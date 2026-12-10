@@ -495,7 +495,7 @@ graph TD
 | R5 | `nom` listed as workspace dependency but unused in current sources | LOW | Dead dependency — safe to remove from `faraday-core/Cargo.toml` |
 | R6 | `faraday-tui` does not depend on `faraday-asbuilt` | LOW | As-built display/configuration impossible in TUI without adding the dependency |
 | R7 | `tokio::time::sleep(10ms)` polling in `VLinkerFs::receive_frame()` | LOW | Not truly async; burns CPU when waiting; see [ADR-006](adr/ADR-006-async-serial.md) |
-| R8 | ~~TesterPresent background task is a no-op stub~~ Closed in M3 (`ab7a78d`) | LOW | `SessionManager` sends TesterPresent every 2 s and re-enters the session after S3; keepalive is operation-driven, verified by `tests/session_keepalive.rs` |
+| R8 | ~~TesterPresent background task is a no-op stub~~ Closed in M3 (`8c52120ea47f`) | LOW | `SessionManager` sends TesterPresent every 2 s and re-enters the session after S3; keepalive is operation-driven, verified by `tests/session_keepalive.rs` |
 
 ---
 

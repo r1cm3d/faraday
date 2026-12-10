@@ -15,7 +15,7 @@ The biggest issues are:
 3. Write-safety preconditions, read-back verification, and full-module snapshots are not implemented.
 4. The TUI never initializes the adapter, only polls the active tab, and several advertised fields are never populated.
 
-Transport hardening (TX flow control, TesterPresent keepalive, `0x78` retry, per-command CAN-bus selection) was closed in M3 (`ab7a78d`).
+Transport hardening (TX flow control, TesterPresent keepalive, `0x78` retry, per-command CAN-bus selection) was closed in M3 (`8c52120ea47f`).
 
 ---
 
@@ -39,7 +39,7 @@ Transport hardening (TX flow control, TesterPresent keepalive, `0x78` retry, per
 
 M4 software scope landed (`docs/milestones/M4-write-safety.md`); what remains needs hardware.
 
-- **As-built encoding is fixed (M2, `0af3f25`).** `BitPosition` now carries an explicit `width` and `BitOrder`; `field::read_field`/`field::write_field` are shared by the encoder and decoder, `raw_value` is `u32`, and fields may cross byte boundaries. Every catalog feature round-trips, including the former failures (`unlock_beeps = 2`, `tpms_display_units = kpa`, `welcome_lighting = 3`). The remaining risk is that the catalog's bit positions and checksum algorithm are still community placeholders and need hardware validation (M8).
+- **As-built encoding is fixed (M2, `0af3f251533e`).** `BitPosition` now carries an explicit `width` and `BitOrder`; `field::read_field`/`field::write_field` are shared by the encoder and decoder, `raw_value` is `u32`, and fields may cross byte boundaries. Every catalog feature round-trips, including the former failures (`unlock_beeps = 2`, `tpms_display_units = kpa`, `welcome_lighting = 3`). The remaining risk is that the catalog's bit positions and checksum algorithm are still community placeholders and need hardware validation (M8).
 - **Seed-to-key is not real yet.** `crates/faraday-core/src/protocol/seed_key.rs` implements only `seed XOR 0xB3CA_4057`, with a test comment saying "replace with a pair validated against the real ECU." The spec itself marks this as requiring hardware validation. Until a real seed/key exchange is captured, Phase 4 cannot be trusted.
 - **Closed in M4 (this milestone): preconditions are enforced.** `check_write_preconditions` reads engine RPM and control-module voltage from the PCM and stored DTCs from the target module; an engine running above 100 rpm, voltage below 12.4 V, or any U-code DTC refuses the write with an actionable message. Unreadable readings fail closed.
 - **Closed in M4: the write path is verified.** `write_asbuilt_block` reads the block first, skips identical writes, verifies every `0x2E` by read-back, and rolls back to the original bytes (and verifies the rollback) on mismatch. Writes are rate-limited to ≥ 250 ms apart; DID reads retry adapter bus errors with exponential backoff (`Error::BusError`).
@@ -50,7 +50,7 @@ M4 software scope landed (`docs/milestones/M4-write-safety.md`); what remains ne
 
 ### 2. Protocol and Transport
 
-M3 (`ab7a78d`) closed most of this section. Remaining items are listed below it.
+M3 (`8c52120ea47f`) closed most of this section. Remaining items are listed below it.
 
 - **Closed in M3.** TX flow control (CTS/WAIT/overflow, BS/STmin), configurable padding, frame-length and extended-address validation, 1–4095-byte property tests, TesterPresent keepalive with `SessionManager`, `0x78` retry with bounded attempts and backoff, sub-function echo validation, session teardown, request length limits, bus selection on every UDS/J1979 command, J1979 physical addressing with multi-ECU frame filtering, and unknown-PID rejection. The emulator performs the FC handshake both ways and expires sessions after S3.
 - **J1979 gaps remain:** no Modes 02/05/06/08, no Mode 09 CalID/CVN, and DTC descriptions are generic (`DTC P0300` has no meaning).
@@ -137,19 +137,19 @@ M3 (`ab7a78d`) closed most of this section. Remaining items are listed below it.
    - Read-back verification after every write.
    - Whitelist restore DIDs against the catalog.
    - Add rate limiting and BUS ERROR backoff.
-4. ~~**Fix session management.**~~ Done in M3 (`ab7a78d`):
+4. ~~**Fix session management.**~~ Done in M3 (`8c52120ea47f`):
    - TesterPresent keepalive and S3 re-entry via `SessionManager` (operation-driven).
    - `0x78` response-pending handling with bounded retries and backoff.
    - Correct CAN bus selected in every UDS/J1979 command path.
 
 ### P1 - Testability
 
-5. ~~**Extend `faraday-emu` in lockstep with transport hardening.**~~ Done in M3 (`ab7a78d`):
+5. ~~**Extend `faraday-emu` in lockstep with transport hardening.**~~ Done in M3 (`8c52120ea47f`):
    - Flow-control handling and block size in both directions.
    - TesterPresent keepalive and S3 session timeout, driven by PTY-loop ticks or synthetic `tick()`.
    - Lib+bin split so `tests/session_keepalive.rs` can drive the full stack in process.
 6. **Keep the CLI integration suite current** as commands and transport behavior change (20 emulator-driven tests today, all passing against the hardened FC handshake).
-7. ~~**Add the missing ISO-TP property tests** for payloads 1-4095 bytes and flow-control edge cases.~~ Done in M3 (`ab7a78d`): SF 1–7 bytes assert no FC, MF 8–4095 round-trip, plus CTS/WAIT/overflow, BS/STmin, and block-boundary FC tests.
+7. ~~**Add the missing ISO-TP property tests** for payloads 1-4095 bytes and flow-control edge cases.~~ Done in M3 (`8c52120ea47f`): SF 1–7 bytes assert no FC, MF 8–4095 round-trip, plus CTS/WAIT/overflow, BS/STmin, and block-boundary FC tests.
 
 ### P2 - Data and Feature Completeness
 

@@ -50,10 +50,10 @@ Stop silently writing wrong values. At the start of M2 the encoder used `value &
 
 | Date | Commit | Evidence |
 |---|---|---|
-| 2026-12-10 | `0af3f25` | `field.rs` property test `roundtrips_any_width_and_value` over widths 1–32, both bit orders, arbitrary values; unit tests for cross-byte and full-width fields. 46 `faraday-asbuilt` unit tests. |
-| 2026-12-10 | `0af3f25` | `crates/faraday-asbuilt/tests/catalog_roundtrip.rs`: `every_catalog_feature_roundtrips` (encode → decode for all 18 catalog features), `unlock_beeps_two_roundtrips_as_two`, `tpms_display_units_kpa_roundtrips`, `welcome_lighting_three_decodes_as_three`, `catalog_rejects_zero_width`, `catalog_rejects_overlap`. 7 integration tests. |
-| 2026-12-10 | `0af3f25` | `emulator_integration.rs`: `asbuilt_show_decodes_multibit_feature` (welcome_lighting = `3 seconds`, raw 3), `asbuilt_show_decodes_tpms_units` (`kpa`, raw 8), `write_multibit_feature_round_trips` (writes unlock_beeps=2, dump shows `0008020000020000`, show reads `Double Beep`, raw 2). |
-| 2026-12-10 | `0af3f25` | CLI validates the full catalog before every command (`catalog::validate_all` in `main.rs`). Workspace: 121/121 tests, clippy clean, fmt clean. |
+| 2026-12-10 | `0af3f251533e` | `field.rs` property test `roundtrips_any_width_and_value` over widths 1–32, both bit orders, arbitrary values; unit tests for cross-byte and full-width fields. 46 `faraday-asbuilt` unit tests. |
+| 2026-12-10 | `0af3f251533e` | `crates/faraday-asbuilt/tests/catalog_roundtrip.rs`: `every_catalog_feature_roundtrips` (encode → decode for all 18 catalog features), `unlock_beeps_two_roundtrips_as_two`, `tpms_display_units_kpa_roundtrips`, `welcome_lighting_three_decodes_as_three`, `catalog_rejects_zero_width`, `catalog_rejects_overlap`. 7 integration tests. |
+| 2026-12-10 | `0af3f251533e` | `emulator_integration.rs`: `asbuilt_show_decodes_multibit_feature` (welcome_lighting = `3 seconds`, raw 3), `asbuilt_show_decodes_tpms_units` (`kpa`, raw 8), `write_multibit_feature_round_trips` (writes unlock_beeps=2, dump shows `0008020000020000`, show reads `Double Beep`, raw 2). |
+| 2026-12-10 | `0af3f251533e` | CLI validates the full catalog before every command (`catalog::validate_all` in `main.rs`). Workspace: 121/121 tests, clippy clean, fmt clean. |
 
 ## Changelog
 
