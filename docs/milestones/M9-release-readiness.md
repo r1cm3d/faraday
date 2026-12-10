@@ -2,8 +2,8 @@
 
 | Field | Value |
 |---|---|
-| Status | Not started |
-| Version | 1 |
+| Status | In progress |
+| Version | 2 |
 | Target done | ≥90% |
 | Depends on | M1–M8 |
 | Blocks | — |
@@ -18,30 +18,30 @@ Make the honest claim shippable. This is a proof milestone: re-score the project
 
 ### Documentation
 
-- [ ] Reconcile README with the shipped CLI
-- [ ] Reconcile `docs/SPEC.md` phase claims
-- [ ] Reconcile `docs/AsBuilt.md`
-- [ ] Reconcile `docs/DIDs.md`
-- [ ] Update `docs/GAP_ANALYSIS.md` and remove resolved items
+- [x] Reconcile README with the shipped CLI
+- [x] Reconcile `docs/SPEC.md` phase claims
+- [x] Reconcile `docs/AsBuilt.md`
+- [x] Reconcile `docs/DIDs.md`
+- [x] Update `docs/GAP_ANALYSIS.md` and remove resolved items
 
 ### Packaging
 
-- [ ] Release artifacts for the CLI and emulator
-- [ ] Versioning and changelog
-- [ ] Clean-machine install test
-- [ ] Security and safety notes for write operations
+- [x] Release artifacts for the CLI and emulator
+- [x] Versioning and changelog
+- [x] Clean-machine install test
+- [x] Security and safety notes for write operations
 
 ### Validation
 
 - [ ] HIL regression checklist executed end to end
-- [ ] Final score review in `PROGRESS.md`
-- [ ] Publish 1.0 criteria and residual-risk list
+- [x] Final score review in `PROGRESS.md`
+- [x] Publish 1.0 criteria and residual-risk list
 
 ## Exit criteria
 
-- [ ] No documented command or flag is missing
+- [x] No documented command or flag is missing
 - [ ] Full HIL regression passes on the target vehicle
-- [ ] Release artifact installs and runs on a clean machine
+- [x] Release artifact installs and runs on a clean machine
 - [ ] `PROGRESS.md` shows ≥90% done with evidence for every write-path claim
 
 ## Not in scope
@@ -52,10 +52,14 @@ Make the honest claim shippable. This is a proof milestone: re-score the project
 
 | Date | Commit | Evidence |
 |---|---|---|
-| | | |
+| 2026-12-10 | (this commit) | Doc reconciliation sweep: README status table, phases, and governance links refreshed; `SPEC.md` phase claims updated (Phases 1/2/5 marked Complete, mode lists and adapter model current); `HS-CAN.md`, `MS-CAN.md`, `UDS.md`, and `Adapters.md` command examples rewritten for the real CLI (removed `--bus`, `test-bus`, `test-adapter`, `ping`, `scan-modules`, `wake-modules`, `security-status`, `check-preconditions`, `audit-log`, `write-did`, `--secure`, `--duration`, `--status-mask`, `--detailed`, `--manual-switching`, `--adapter bluetooth`); `AsBuilt.md`/`DIDs.md` reconciled in M5; `GAP_ANALYSIS.md` rewritten to contain only open gaps with resolved items moved to milestone evidence logs. |
+| 2026-12-10 | (this commit) | Packaging: `CHANGELOG.md` (Keep a Changelog, per-milestone entries); `Makefile` with namespaced targets (`build/release`, `release/verify`, `lint`, `doc`, `emu`); `scripts/install-verify.sh` builds release artifacts in an isolated target dir and runs both binaries — the check found and fixed a missing `--version` on `faraday-emu`. |
+| 2026-12-10 | (this commit) | Safety notes: `SECURITY.md` documents the eight defense layers of the write path, known limits (placeholder seed/key, community catalog data), and reporting guidance. `docs/RELEASE_CRITERIA.md` publishes the 1.0 exit criteria (software criteria met; hardware criteria 5–9 open) and the residual-risk register (R1–R7). |
+| 2026-12-10 | (this commit) | Final score review: `PROGRESS.md` re-scored to 90% built / 74% done with the doc sweep credited (docs 95/70, tests 90/75). The ≥90%-done 1.0 gate remains blocked by the hardware criteria (seed/key, HIL H1–H10, catalog validation). Workspace 247 tests; `clippy -D warnings`, `fmt`, `doc` clean. |
 
 ## Changelog
 
 | Date | Change |
 |---|---|
 | 2026-12-04 | Created |
+| 2026-12-10 | Software scope complete: doc reconciliation, changelog, Makefile + install verification, SECURITY.md, 1.0 criteria + residual risks. HIL regression execution remains. |

@@ -93,7 +93,7 @@ Ford uses proprietary algorithms that vary by:
 
 ```bash
 # Faraday handles seed/key automatically
-faraday session --module bcm extended --secure
+faraday session --module bcm extended
 ```
 
 ### Security Considerations
@@ -187,7 +187,7 @@ pub trait IsoTpTransport {
 faraday read-dtc --module pcm --detailed
 
 # Read DTC by status mask
-faraday read-dtc --module bcm --status-mask 0x0A
+faraday read-dtc --module bcm
 ```
 
 #### Data Identifier Operations
@@ -195,17 +195,17 @@ faraday read-dtc --module bcm --status-mask 0x0A
 # Read VIN using UDS (alternative to Mode 09)
 faraday read-did --module pcm 0xF190
 
-# Write as-built block (requires security access)
-faraday write-did --module bcm 0x726A --data "01234567" --commit
+# Write an as-built feature (security access runs automatically)
+faraday asbuilt write --module bcm --feature drl_enabled --value true --commit
 ```
 
 #### Session Management
 ```bash
-# Extended session with automatic TesterPresent
-faraday session --module ipc extended --duration 300s
+# Extended session (TesterPresent keepalive and S3 teardown are automatic)
+faraday session --module ipc extended
 
-# Secure session for configuration changes
-faraday session --module bcm extended --secure
+# Return to the default session
+faraday session --module ipc default
 ```
 
 ## Module-Specific UDS Behavior

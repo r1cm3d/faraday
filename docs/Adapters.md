@@ -76,10 +76,13 @@ faraday --adapter usb --device /dev/ttyUSB0 read-dtc
 - **Range**: ~10 meters line-of-sight
 - **Power**: Vehicle 12V powered
 - **Latency**: ~10-50ms depending on stack
+- **Faraday support**: ❌ Bluetooth transports are not implemented (see the
+  adapter matrix below); use the USB variant
 
 ```bash
 # Faraday Bluetooth connection
-faraday --adapter bluetooth --device "vLinker FS" read-dtc
+# Bluetooth is unsupported; connect the USB variant instead
+# faraday --adapter /dev/ttyUSB0 read-dtc
 ```
 
 ## Alternative Compatible Adapters
@@ -111,7 +114,7 @@ faraday --adapter bluetooth --device "vLinker FS" read-dtc
 #### Faraday Configuration
 ```bash
 # Manual MS-CAN switch required
-faraday --adapter obdlink --manual-switching read-did --module bcm 0xF190
+faraday --adapter /dev/ttyUSB0 read-did --module bcm 0701F190
 ```
 
 ### ELS27 Professional Adapters

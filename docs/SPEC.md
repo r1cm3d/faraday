@@ -140,28 +140,28 @@ faraday/                    # Workspace root
 
 ## 4. Phased Roadmap
 
-### Phase 1 — Read-only HS-CAN, standard OBD-II
+### Phase 1 — Read-only HS-CAN, standard OBD-II ✅ Complete
 
 **Scope:** read DTCs, live data, and VIN without writing anything to the vehicle.
 
 **Deliverables:**
 - `faraday-core` crate with `link::elm327` and `protocol::j1979` modules.
 - ISO-TP single-frame only (up to 7 bytes of payload).
-- Implemented services: Mode 01 (live), Mode 03 (DTCs), Mode 04 (clear), Mode 07 (pending), Mode 09 (VIN/CalID), Mode 0A (permanent).
-- CLI commands: `faraday read-dtc`, `faraday clear-dtc`, `faraday live <pids>`, `faraday vin`.
-- DTC parser (2 bytes → P/C/B/U + 4 hex digits).
-- Initial Mode 01 PID catalog: `04`, `05`, `0C`, `0D`, `0F`, `10`, `11`, `2F`, `42`, `46`, `5C`.
+- Implemented services: Mode 01 (live), Mode 03 (DTCs), Mode 04 (clear), Mode 07 (pending), Mode 09 (VIN), Mode 0A (permanent); Mode 02 (freeze frame), Mode 05 (O2 monitoring), Mode 06 (monitoring test results), Mode 08 (control operation) and Mode 09 CalID/CVN landed in M8.
+- CLI commands: `faraday read-dtc`, `faraday clear-dtc`, `faraday live <pids>`, `faraday vin`, `faraday freeze-frame`, `faraday obd-monitoring`, `faraday cal-info`.
+- DTC parser (2 bytes → P/C/B/U + 4 hex digits) with SAE J2012 description catalog (~200 codes, M8).
+- Mode 01 PID catalog: `04`, `05`, `06`–`0F`, `10`, `11`, `13`–`15`, `2C`–`2F`, `42`, `44`, `46`, `4D`, `4E`, `5A`, `5C`, `5E`, `61`, `62`.
 - Test suite with mock transport.
 
 **Acceptance criteria:** run `faraday live 0C,0D,05` in a 5Hz loop on the real vehicle for 10 minutes without errors.
 
-### Phase 2 — UDS basics, full ISO-TP, DID reads
+### Phase 2 — UDS basics, full ISO-TP, DID reads ✅ Complete
 
 **Scope:** speak UDS to any HS-CAN module and read arbitrary DIDs.
 
 **Deliverables:**
 - Full multi-frame ISO-TP (First Frame, Consecutive Frames, Flow Control), with TX flow-control handling (BS/STmin, WAIT, overflow) as of M3.
-- UDS services implemented: 10 (DiagnosticSessionControl), 22 (ReadDataByIdentifier), 3E (TesterPresent).
+- UDS services implemented: 10 (DiagnosticSessionControl), 22 (ReadDataByIdentifier), 27 (SecurityAccess), 2E (WriteDataByIdentifier), 3E (TesterPresent).
 - TesterPresent keepalive every 2s while an extended session is active, plus S3-timeout re-entry and teardown (M3 `SessionManager`).
 - NRC (negative response code) parser.
 - CLI: `faraday read-did --module pcm 0xF190`, `faraday session --module pcm extended`.
@@ -248,7 +248,7 @@ Fields: `timestamp` (ISO 8601), `operation` (`write`|`restore`), `module` (Debug
 `did` (decimal), `before_hex`, `after_hex` (uppercase hex), `dry_run` (bool),
 `result` (`ok` | `error: <message>`).
 
-### Phase 5 — Polish and ergonomics
+### Phase 5 — Polish and ergonomics ✅ Complete
 
 **Deliverables:**
 - Live data TUI with `ratatui` (gauges, RPM/speed sparklines). ✅
@@ -570,9 +570,9 @@ Capture real bus traces from the vehicle and store them in `tests/fixtures/` for
 
 ## 9. Implementation Decisions
 
-**Adapter Model:** Confirmed vLinker FS as primary target adapter. Uses proprietary STN commands for MS-CAN switching rather than standard ELM327 AT commands.
+**Adapter Model:** vLinker FS is the primary target adapter using proprietary STN commands for MS-CAN switching. Since M7, faraday auto-detects STN vs. ELM327 command sets and supports a generic ELM327 driver (HS-CAN only) plus Linux SocketCAN.
 
-**Phase 1 Communication:** USB serial only. Bluetooth support deferred to later phases for reduced complexity.
+**Communication:** USB serial primary (Bluetooth documented as unsupported), Linux SocketCAN supported since M7, Windows out of scope.
 
 **Remaining Open Questions:**
 - 2017 Fusion seed→key algorithm: the XOR mask `0xB3CA_4057` is implemented but requires hardware validation on a real ECU before trusting for production writes. A captured seed/key pair from the vehicle would allow a definitive unit test.

@@ -165,23 +165,26 @@ Unlike HS-CAN's standardized OBD-II access, MS-CAN requires:
 - **Module-specific timing**: Different response time requirements
 
 ### Adapter Requirements
-```bash
-# Verify adapter can access MS-CAN
-faraday test-bus --bus ms-can
+MS-CAN access requires an STN-based adapter (vLinker FS, OBDLink) with
+automatic `STCP 25` bus switching — exactly what the faraday STN driver
+does on every MS-CAN command. Generic ELM327 adapters refuse MS-CAN with
+an actionable error.
 
-# Expected output:
-# MS-CAN (pins 3/11): OK - BCM responding (726/72E)
-# MS-CAN (pins 3/11): OK - IPC responding (720/728)
+```bash
+# Verify MS-CAN access with a read-only BCM heartbeat read
+faraday read-did --module bcm F101
+# Expected: DID F101: 01
+
+# Verify the cluster answers too
+faraday read-did --module ipc F101
 ```
 
 ### Module Wake-Up
-MS-CAN modules may be in sleep mode:
+MS-CAN modules may be in sleep mode. Normal diagnostic traffic (any UDS
+request) wakes them; there is no separate wake command:
 ```bash
-# Wake up modules before diagnosis
-faraday wake-modules --bus ms-can
-
-# Scan for active modules
-faraday scan-modules --bus ms-can --timeout 5000
+# Poll a module until it answers
+faraday read-did --module bcm F101
 ```
 
 ## As-Built Configuration Access
@@ -261,16 +264,10 @@ MS-CAN modules implement sophisticated power management:
 - **Network wake**: Can be awakened by CAN traffic
 
 ### Wake-Up Strategies
-```bash
-# Standard wake-up sequence
-faraday wake-modules --bus ms-can --method standard
-
-# Force wake with broadcast message
-faraday wake-modules --bus ms-can --method broadcast --force
-
-# Module-specific wake
-faraday wake --module bcm --timeout 2000
-```
+- Any UDS request wakes a sleeping module; retry a heartbeat DID read
+  (`read-did --module bcm F101`) after ignition-on
+- Session entry (`faraday session --module bcm extended`) also raises the
+  module
 
 ### Power Management Impact
 - **Battery drain**: Active diagnostics prevent sleep modes
@@ -290,44 +287,35 @@ MS-CAN modules typically have:
 # Extended session required for most configuration access
 faraday session --module bcm extended
 
-# Security access for write operations
-faraday session --module bcm extended --secure
-
-# Check security status
-faraday security-status --module bcm
+# Security access runs automatically inside every committed write
+faraday asbuilt write --module bcm --feature drl_enabled --value true --commit
 ```
 
 ## Common MS-CAN Operations
 
 ### Feature Discovery
 ```bash
-# Scan available features
-faraday asbuilt scan --module bcm
-faraday asbuilt scan --module ipc
-
-# List configurable parameters
-faraday asbuilt list-features --module bcm --category lighting
+# List every catalogued feature with its current value
+faraday asbuilt list --module bcm
+faraday asbuilt list --module ipc
 ```
 
 ### Configuration Management
 ```bash
-# Create baseline snapshot
-faraday asbuilt snapshot --module bcm --name baseline_$(date +%Y%m%d)
+# Create a baseline snapshot
+faraday asbuilt snapshot --module bcm --output ./bcm_baseline.json
 
-# Show configuration differences
-faraday asbuilt diff --baseline baseline_20260507 --current
+# Show configuration differences against the snapshot
+faraday asbuilt diff --module bcm --snapshot ./bcm_baseline.json
 
-# Restore previous configuration
-faraday asbuilt restore --snapshot baseline_20260507
+# Restore previous configuration (dry-run by default; --commit writes)
+faraday asbuilt restore ./bcm_baseline.json --commit
 ```
 
 ### Bulk Operations
 ```bash
-# Configure multiple features
-faraday asbuilt batch-write --config multi-feature.yml --commit
-
-# Apply organization standard
-faraday asbuilt apply-template --template corporate_fleet.yml
+# Apply multiple features atomically (rolls back on any failure)
+faraday profile apply fleet-standard.yml --commit
 ```
 
 ## Troubleshooting MS-CAN Issues
@@ -335,34 +323,23 @@ faraday asbuilt apply-template --template corporate_fleet.yml
 ### Common Problems
 
 #### No Module Response
-```bash
-# Check physical connections
-faraday test-bus --bus ms-can --voltage-check
-
-# Verify adapter switching capability
-faraday test-adapter --bus-switching-test
-```
+- Measure the MS-CAN bus at pins 3/11 (idle ≈ 2.5 V, 60 Ω termination)
+- MS-CAN switching requires an STN-based adapter (vLinker FS, OBDLink);
+  ELM327 adapters refuse it with an actionable error
+- Confirm the adapter switched: `faraday read-did --module bcm F101`
+  (heartbeat DID answered only over MS-CAN)
 
 #### Partial Module Access
-```bash
-# Scan responsive modules
-faraday scan-modules --bus ms-can --detailed
-
-# Test specific module
-faraday ping --module bcm --retries 3
-```
+- Poll each MS-CAN module directly: `faraday read-did --module ipc F101`,
+  `faraday read-did --module apim F101`, ...
+- The TUI Health tab shows per-module heartbeat, voltage, and software
+  part number
 
 #### Configuration Write Failures
-```bash
-# Check security access status
-faraday security-status --module bcm
-
-# Verify vehicle state
-faraday check-preconditions --for-writing
-
-# Review audit log
-faraday audit-log --recent --module bcm
-```
+- Preconditions are enforced automatically: KOEO, battery ≥ 12.4 V, and
+  no communication DTCs; the refusal message names the failed check
+- Review `~/.local/share/faraday/audit.jsonl` (one JSONL record per
+  operation, schema 2)
 
 ### Signal Quality Issues
 - **Lower frequency**: 125 kbps more susceptible to interference

@@ -19,7 +19,7 @@ use tokio::signal;
 use tracing::info;
 
 #[derive(Parser)]
-#[command(name = "faraday-emu", about = "PTY-based OBD-II ECU emulator")]
+#[command(name = "faraday-emu", version, about = "PTY-based OBD-II ECU emulator")]
 struct Args {
     #[arg(long, help = "Symlink from PATH to PTY slave (e.g. /tmp/faraday-dev)")]
     link: Option<PathBuf>,

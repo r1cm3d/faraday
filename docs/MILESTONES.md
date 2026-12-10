@@ -25,7 +25,7 @@ Milestones are orthogonal to the historical Phase 1–6 numbering: they are defi
 | [M6](milestones/M6-tui-correctness.md) | TUI correctness | Done | M | M1, M3 | No | ~73% |
 | [M7](milestones/M7-adapter-platform.md) | Adapter and platform breadth | Done | M | M3 | Partial | ~77% |
 | [M8](milestones/M8-data-completeness.md) | Data completeness and validation | In progress | L | M2 | **Yes** | ~81% |
-| [M9](milestones/M9-release-readiness.md) | Release readiness | Not started | M | All | **Yes** | ≥90% |
+| [M9](milestones/M9-release-readiness.md) | Release readiness | In progress | M | All | **Yes** | ≥90% |
 
 Critical path: **M1 → M2 → M3 → M4**. Hardware access for M4 and M8 is the longest lead item and should be scheduled before M3 finishes.
 
@@ -43,7 +43,7 @@ Checklist-based progress per milestone (ticked scope + exit-criteria items over 
 | [M6](milestones/M6-tui-correctness.md) | TUI correctness | Adapter `connect()` + HS-CAN init before polling; all panels poll on their own intervals with per-panel backoff and error propagation; every advertised field has a data source (MAF, line pressure, solenoids, lighting circuits, blower, camera status, detection confidence, BT device count, module voltage, software versions); `?` help overlay; `e` JSONL export; analytics persistence; status-bar update rate + data-point count; unit tests incl. render smoke tests and an emulator-kill integration test | Nothing — complete | **100%** (Done) |
 | [M7](milestones/M7-adapter-platform.md) | Adapter and platform breadth | STI/ATI probing with auto-detection wired into the CLI; generic ELM327 link (HS-CAN only, actionable MS-CAN refusal); STN optional-command fallback; SocketCAN link via raw libc sockets with vcan loopback test; Bluetooth documented unsupported; platform matrix in `docs/Adapters.md` | Nothing — code complete; real STN/ELM327 hardware validation deferred to M8/M9 HIL | **100%** (Done — HIL rows open) |
 | [M8](milestones/M8-data-completeness.md) | Data completeness and validation | DTC description catalog (~200 SAE J2012 codes) wired into `read-dtc` output; J1979 modes 02 (freeze frame), 05 (O2 monitoring), 06 (monitoring test results), 08 (control operation, core-only by design), 09 CalID/CVN implemented and emulator-tested; M2 property tests already round-trip every catalog feature | Hardware-validated bit positions for all cataloged blocks; 7 new module catalogs with per-module validation records | **47%** (In progress — catalogs need hardware) |
-| [M9](milestones/M9-release-readiness.md) | Release readiness | Nothing yet | Documentation reconciliation, release artifacts, versioning/changelog, clean-machine install, safety notes, HIL regression checklist, 1.0 criteria and residual-risk list | **0%** (Not started) |
+| [M9](milestones/M9-release-readiness.md) | Release readiness | Doc reconciliation complete across README/SPEC/AsBuilt/DIDs/GAP_ANALYSIS/HS-CAN/MS-CAN/UDS/Adapters; `CHANGELOG.md`, `SECURITY.md`, `docs/RELEASE_CRITERIA.md` (1.0 criteria + residual risks), `Makefile` with release targets, `scripts/install-verify.sh` (clean-target build + run check, fixed missing `--version`); final score review recorded | Full HIL regression on the target vehicle; `PROGRESS.md` ≥90% done gate (blocked by hardware criteria 5–9) | **92%** (In progress — HIL execution remains) |
 
 
 ## Rules

@@ -38,9 +38,9 @@ The honest headline is **Done**. “Built” is useful context for how much work
 | CLI and profiles | 8% | 100% | 90% | Complete: all documented commands and flags exist; minor polish deferred to M9 |
 | TUI diagnostics | 8% | 95% | 85% | Hardware validation of the new DIDs (M8); render snapshot tests |
 | Emulator | 5% | 100% | 100% | Complete: multi-frame with FC handshake, `0x27`/`0x2E`, session/security state with S3 timeout, fault injection, refusal/rollback knobs, configurable scenarios |
-| Tests / CI / hardware validation | 6% | 88% | 72% | HIL validation |
-| Docs and packaging | 4% | 80% | 50% | Doc reconciliation sweep and release packaging (M9) |
-| **Total** | **100%** | **89%** | **73%** | |
+| Tests / CI / hardware validation | 6% | 90% | 75% | HIL validation |
+| Docs and packaging | 4% | 95% | 70% | Re-review at 1.0 after HIL; release publishing |
+| **Total** | **100%** | **90%** | **74%** | |
 
 ### Summary
 
@@ -124,6 +124,14 @@ Understanding Ford vehicle diagnostics requires knowledge of various automotive 
 - **[MS-CAN](docs/MS-CAN.md)** - Medium-Speed CAN bus: body control modules (BCM, IPC, APIM, HVAC, DSM, PAM) via pins 3/11
 
 Each document is written specifically for the **Ford Fusion 2017 SEL** context and explains how these concepts apply to the Faraday project's implementation.
+
+### Project Governance
+- **[CHANGELOG](CHANGELOG.md)** - Release notes per milestone
+- **[SECURITY](SECURITY.md)** - Write-safety design, known limits, and reporting
+- **[Release Criteria](docs/RELEASE_CRITERIA.md)** - 1.0 exit criteria and residual-risk register
+- **[Milestones](docs/MILESTONES.md)** - Milestone plan with per-checkpoint status detail
+- **[Progress](docs/PROGRESS.md)** - Weighted score rubric and score history
+- **[Gap Analysis](docs/GAP_ANALYSIS.md)** - Current honest distance to the advertised claims
 
 ### Workspace Structure
 
@@ -315,9 +323,20 @@ Cross-module status table:
 - **Vehicle-specific:** Currently supports only Ford Fusion 2017 SEL
 - **No firmware reprogramming:** UDS Modes 34/36 are out of scope (high risk)
 - **CLI/TUI only:** No GUI planned
-- **Experimental:** Use at your own risk - always create snapshots before modifications
+- **Experimental writes:** The seed/key algorithm is unvalidated; see [SECURITY](SECURITY.md) and the residual-risk register in [docs/RELEASE_CRITERIA.md](docs/RELEASE_CRITERIA.md) before writing anything to a vehicle
 
 ## 🔧 Development
+
+### Build and Test
+
+```bash
+make build        # debug build
+make test         # full test suite
+make lint         # clippy -D warnings
+make release      # release artifacts (faraday + faraday-emu)
+make emu          # start the emulator with a symlink at /tmp/faraday-dev
+./scripts/install-verify.sh   # clean-target-dir release build + run check
+```
 
 ### ECU Emulator
 

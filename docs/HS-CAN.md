@@ -149,13 +149,13 @@ Messages on HS-CAN compete for bus access using identifier-based priority:
 ### Phase 1: Standard OBD-II (J1979)
 ```bash
 # Read engine DTCs
-faraday read-dtc --bus hs-can
+faraday read-dtc --module pcm
 
-# Live data from multiple modules
-faraday live 0C,0D,05,42 --rate 5Hz
+# Live data (comma-separated PIDs, streaming with an interval)
+faraday live 0C,0D,05,42 --interval 1000
 
-# Clear all DTCs on HS-CAN
-faraday clear-dtc --bus hs-can
+# Clear PCM DTCs
+faraday clear-dtc --module pcm
 ```
 
 ### Phase 2: UDS Extended Diagnostics
@@ -163,11 +163,16 @@ faraday clear-dtc --bus hs-can
 # Extended session with PCM
 faraday session --module pcm extended
 
-# Read detailed module information
-faraday read-did --module pcm 0xF187,0xF188,0xF18C
+# Read module identification
+faraday ecu-info --module pcm
 
-# Advanced DTC information
-faraday read-dtc --module pcm --detailed --snapshot-data
+# Read individual DIDs
+faraday read-did --module pcm F190
+faraday read-did --module pcm F18C
+
+# Freeze frame and monitoring data
+faraday freeze-frame --module pcm 0C
+faraday obd-monitoring --module pcm 21
 ```
 
 ## Bus Loading and Performance
@@ -209,14 +214,14 @@ faraday read-dtc --module pcm --detailed --snapshot-data
 
 ### Communication Problems
 ```bash
-# Test HS-CAN connectivity
-faraday test-bus --bus hs-can
+# Test HS-CAN connectivity with a read-only PCM command
+faraday read-dtc --module pcm
 
-# Check specific module response
-faraday ping --module pcm --timeout 1000
+# Check module identification
+faraday ecu-info --module pcm
 
-# Scan for responsive modules
-faraday scan-modules --bus hs-can
+# Watch per-module connectivity in the TUI (Health tab)
+faraday-tui --adapter /dev/ttyUSB0
 ```
 
 ### Common Error Conditions
@@ -229,13 +234,9 @@ faraday scan-modules --bus hs-can
 #### No Response
 **Cause**: Module in sleep mode, communication fault, or bus issue
 **Diagnosis**:
-```bash
-# Check bus voltage and termination
-faraday test-bus --voltage-check --termination-check
-
-# Verify other modules responding
-faraday scan-modules --exclude pcm
-```
+- Measure bus voltage and termination resistance with a multimeter
+  (HS-CAN idle ≈ 2.5 V, 60 Ω across pins 6/14 with two 120 Ω terminators)
+- Verify other modules responding: `faraday read-dtc --module tcm`
 
 #### Slow Response
 **Cause**: High bus utilization, multiple active sessions
