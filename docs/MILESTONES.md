@@ -18,7 +18,7 @@ Milestones are orthogonal to the historical Phase 1–6 numbering: they are defi
 | ID | Milestone | Status | Size | Depends on | HIL | Target done |
 |---|---|---|---:|---:|---:|---:|
 | [M1](milestones/M1-verification-harness.md) | Verification harness | Done | L | — | No | ~39% |
-| [M2](milestones/M2-asbuilt-correctness.md) | As-built correctness | Not started | M | M1 | No | ~47% |
+| [M2](milestones/M2-asbuilt-correctness.md) | As-built correctness | Done | M | M1 | No | ~47% |
 | [M3](milestones/M3-protocol-transport.md) | Protocol and transport hardening | Not started | L | M1 | No | ~55% |
 | [M4](milestones/M4-write-safety.md) | Write safety and security access | Not started | L | M1–M3 | **Yes** | ~65% |
 | [M5](milestones/M5-cli-profiles.md) | CLI completeness and profiles | Not started | M | M2, M4 | No | ~69% |
@@ -59,9 +59,9 @@ Critical path: **M1 → M2 → M3 → M4**. Hardware access for M4 and M8 is the
 | Generic ELM327, SocketCAN, capability probing | M7 |
 | Doc drift, packaging, release | M9 |
 
-## Suggested first two weeks
+## Suggested next steps
 
-1. Land M1's emulator `0x27`/`0x2E` support so write paths become testable.
-2. Add the integration test that writes and restores a block against the emulator.
-3. Start the hardware capture for M4: record a real seed/key exchange and a full BCM block dump.
-4. Fix the multi-bit encoder (M2) behind a failing round-trip test.
+1. Record the M4 hardware capture: a real seed/key exchange and a full BCM block dump.
+2. Harden the transport (M3): TX flow control, TesterPresent keepalive, `0x78` retry, bus selection per command.
+3. Validate the as-built bit positions and any block checksums against the captured dumps.
+4. Add the write-safety layer (M4) behind the now-correct encoder.

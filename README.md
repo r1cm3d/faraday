@@ -33,23 +33,23 @@ The honest headline is **Done**. “Built” is useful context for how much work
 | UDS services | 12% | 75% | 40% | TesterPresent keepalive, `0x78` retry, bus selection, `0x19`, hardware validation |
 | ISO-TP transport | 10% | 70% | 45% | TX flow-control handling, WAIT/overflow, 1–4095-byte property tests, extended addressing |
 | Link / adapters / CAN switching | 8% | 55% | 25% | Generic ELM327, SocketCAN/BT, real STN validation, bus init on every command |
-| As-built model and catalog | 12% | 35% | 20% | Multi-bit/byte fields, validated catalog, checksums, diff/format output |
+| As-built model and catalog | 12% | 85% | 70% | Bit positions and checksums need hardware validation; diff/raw output (M5) |
 | Write safety and security access | 15% | 50% | 20% | Real seed/key, KOEO/voltage checks, full snapshots, read-back verification, rollback, restore whitelist |
-| CLI and profiles | 8% | 80% | 55% | Fix multi-bit profile writes, VIN guard, atomic apply, HVAC/`ecu-info`/output formats |
+| CLI and profiles | 8% | 80% | 60% | VIN guard, atomic apply, HVAC/`ecu-info`/output formats |
 | TUI diagnostics | 8% | 65% | 35% | Adapter connect, background polling, missing fields, export/help/persistence, error propagation, tests |
 | Emulator | 5% | 100% | 100% | Complete: multi-frame requests, `0x27`/`0x2E`, session/security state, fault injection, configurable scenarios |
 | Tests / CI / hardware validation | 6% | 75% | 60% | TUI tests and HIL validation |
 | Docs and packaging | 4% | 75% | 45% | Align docs with actual CLI, correct phase claims, release packaging |
-| **Total** | **100%** | **65%** | **41%** | |
+| **Total** | **100%** | **71%** | **48%** | |
 
 ### Summary
 
-- **65% built** — the implementation surface exists.
-- **41% done / validated** — meets acceptance criteria with evidence.
-- **~24 percentage points** are built but not yet trustworthy.
-- **~35 percentage points** are missing or only partially implemented.
+- **71% built** — the implementation surface exists.
+- **48% done / validated** — meets acceptance criteria with evidence.
+- **~23 percentage points** are built but not yet trustworthy.
+- **~29 percentage points** are missing or only partially implemented.
 
-> The project is approximately **65% built** and **41% validated**. The read-only path is usable; the write path is still experimental and not safe for production use.
+> The project is approximately **71% built** and **48% validated**. The read-only path is usable; the write path is still experimental and not safe for production use.
 
 ### Status legend
 
@@ -139,7 +139,7 @@ faraday/
 
 ## ✏️ Phase 4 Commands — Security Access + Write
 
-> 🟠 **Experimental.** The commands below exist and dry-run works, but the seed/key exchange is unvalidated and multi-bit features are encoded incorrectly. Do not use real writes on a vehicle you care about yet. See [Project Status](#-project-status).
+> 🟠 **Experimental.** The commands below exist and dry-run works, but the seed/key exchange is unvalidated and write preconditions are not enforced. Do not use real writes on a vehicle you care about yet. See [Project Status](#-project-status).
 
 ```bash
 # Capture an as-built snapshot before making changes
@@ -203,13 +203,13 @@ CLI commands: `asbuilt dump --module <module>`, `asbuilt show --module <module> 
 - **Core library:** 🟡 `faraday-asbuilt` decodes 3 modules with small placeholder catalogs
 - **CLI commands:** ✅ `asbuilt dump` and `asbuilt show` implemented
 - **MS-CAN support:** 🟡 Bus switching exists in as-built paths only; other UDS commands do not select a bus
-- **Missing:** Validated DIDs, APIM/HVAC/DSM/ABS/RCM/PAM/PSCM catalogs, checksums, diff/raw output
+- **Missing:** Hardware-validated DIDs and bit positions, APIM/HVAC/DSM/ABS/RCM/PAM/PSCM catalogs, checksum algorithm confirmation, diff/raw output
 
 ### Phase 4: Security Access + Write 🟠
 CLI commands: `asbuilt write`, `asbuilt snapshot`, `asbuilt restore`
 - **Protocol support:** 🟡 UDS `0x27` (SecurityAccess) + `0x2E` (WriteDataByIdentifier) request paths exist
 - **Seed→key algorithm:** 🟠 XOR placeholder — **not validated on hardware**
-- **Feature-level writes:** 🟠 CLI works, but multi-bit fields are encoded incorrectly
+- **Feature-level writes:** 🟡 CLI works; multi-bit fields encode and decode correctly (M2), but the catalog values themselves are placeholders
 - **Snapshots:** 🟡 Auto-captured per affected block only, not per module
 - **Rollback:** 🟠 `asbuilt restore` works but trusts arbitrary snapshot DIDs
 - **Dry-run:** ✅ `--dry-run` shows diff without touching the vehicle
@@ -219,7 +219,7 @@ CLI commands: `asbuilt write`, `asbuilt snapshot`, `asbuilt restore`
 ### Phase 5: Polish and ergonomics 🟡
 Live data TUI, YAML profiles, structured logging, documentation
 - **Live data TUI:** 🟡 `faraday-tui` renders, but never calls adapter `connect()` and polls only the active tab
-- **YAML profiles:** 🟡 `profile apply` / `profile validate` exist; no VIN guard, no atomic apply, multi-bit values corrupt
+- **YAML profiles:** 🟡 `profile apply` / `profile validate` exist; no VIN guard, no atomic apply
 - **Structured logging:** ✅ Per-command session JSONL (`~/.local/share/faraday/sessions.jsonl`) + audit log
 - **Documentation:** 🟡 Extensive, but some pages describe options that do not exist
 

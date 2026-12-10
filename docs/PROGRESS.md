@@ -57,6 +57,7 @@ Weights are fixed and sum to 100%. They reflect risk and importance, not effort.
 |---|---|---:|---:|---|
 | 2026-12-04 | `5b52e5f` | 60% | 36% | Initial weighted baseline. Read paths work against `faraday-emu`; write path experimental. |
 | 2026-12-09 | — | 65% | 41% | M1 complete: emulator multi-frame/write/session/security/fault/scenario support, 17 CLI integration tests, replayed fixtures, CI workflow. Emulator 100/100; tests/CI 75/60. |
+| 2026-12-10 | `0af3f25` | 71% | 48% | M2 complete: width/order-aware field model shared by encoder and decoder, u32 values, cross-byte fields, catalog validation at startup, checksum hook, property tests over widths 1–32, catalog-wide round trips. As-built 85/70; CLI/profiles 80/60. 121 tests. |
 
 ## Rules for updating
 
