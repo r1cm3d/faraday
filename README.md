@@ -36,11 +36,11 @@ The honest headline is **Done**. “Built” is useful context for how much work
 | As-built model and catalog | 12% | 85% | 70% | Bit positions and checksums need hardware validation; diff/raw output (M5) |
 | Write safety and security access | 15% | 75% | 45% | Real seed/key, HIL write/rollback runs, hardware validation of the safety gates |
 | CLI and profiles | 8% | 100% | 90% | Complete: all documented commands and flags exist; minor polish deferred to M9 |
-| TUI diagnostics | 8% | 65% | 35% | Adapter connect, background polling, missing fields, export/help/persistence, error propagation, tests |
+| TUI diagnostics | 8% | 95% | 85% | Hardware validation of the new DIDs (M8); render snapshot tests |
 | Emulator | 5% | 100% | 100% | Complete: multi-frame with FC handshake, `0x27`/`0x2E`, session/security state with S3 timeout, fault injection, refusal/rollback knobs, configurable scenarios |
-| Tests / CI / hardware validation | 6% | 85% | 70% | TUI tests and HIL validation |
+| Tests / CI / hardware validation | 6% | 88% | 72% | HIL validation |
 | Docs and packaging | 4% | 75% | 45% | Align docs with actual CLI, correct phase claims, release packaging |
-| **Total** | **100%** | **83%** | **66%** | |
+| **Total** | **100%** | **88%** | **72%** | |
 
 ### Summary
 
@@ -222,21 +222,21 @@ CLI commands: `asbuilt write`, `asbuilt snapshot`, `asbuilt restore`
 
 ### Phase 5: Polish and ergonomics 🟡
 Live data TUI, YAML profiles, structured logging, documentation
-- **Live data TUI:** 🟡 `faraday-tui` renders, but never calls adapter `connect()` and polls only the active tab
+- **Live data TUI:** ✅ Connects and initializes the adapter, polls every tab on per-panel intervals with backoff, surfaces errors, and all advertised fields are populated (M6)
 - **YAML profiles:** ✅ `profile apply` uses one adapter connection, guards the profile VIN against the vehicle, and is all-or-nothing with automatic snapshot rollback (M5)
-- **Structured logging:** ✅ Per-command session JSONL (`~/.local/share/faraday/sessions.jsonl`) + versioned audit log
+- **Structured logging:** ✅ Per-command session JSONL (`~/.local/share/faraday/sessions.jsonl`) + versioned audit log + TUI analytics JSONL
 - **Documentation:** 🟡 `AsBuilt.md` and `DIDs.md` now match the shipped CLI (M5); other pages still need a reconciliation pass
 
-### Phase 6: Comprehensive Hidden Diagnostic TUI 🟠
+### Phase 6: Comprehensive Hidden Diagnostic TUI ✅
 
 Transform `faraday-tui` from a basic 5-PID viewer into a professional multi-tab diagnostic interface covering all major vehicle systems reachable via HS-CAN and MS-CAN.
 
-#### 6.1 Multi-Tab Interface Architecture 🟡
+#### 6.1 Multi-Tab Interface Architecture ✅
 - Tab-based navigation (number keys `1`–`9`, arrow keys)
-- Status bar with connection state and battery voltage
-- Context-sensitive help per tab
-- Pause/resume (`p`), data reset (`r`)
-- **Missing:** `?` help overlay, `e` export to JSONL, analytics persistence, status-bar update rate/data-point count, adapter initialization
+- Status bar with connection state, battery voltage, update rate, and data-point count
+- Context-sensitive help per tab plus the `?` full-keybinding overlay
+- Pause/resume (`p`), data reset (`r`), JSONL export (`e`)
+- Adapter `connect()` + HS-CAN initialization before the first poll (M6)
 
 #### 6.2 Engine & Powertrain Dashboard 🟡
 Standard OBD-II extensions (PIDs `0x06`–`0x62`):
@@ -246,20 +246,20 @@ Standard OBD-II extensions (PIDs `0x06`–`0x62`):
 - EGR commanded position and error
 - Engine fuel rate · driver demand torque · actual torque
 - Ford-specific: cylinder misfire counters · engine oil life (UDS DIDs)
-- **Missing:** MAF is displayed but PID `0x10` is never requested, so it always shows `--`
+- MAF is read via PID `0x10` (M6)
 
 #### 6.3 Transmission Analytics Panel 🟠
 TCM UDS reads:
 - Current gear vs. commanded gear
 - Transmission fluid temperature
 - Torque converter slip %
-- **Missing:** shift solenoid status grid and line pressure are declared in the UI but never populated
+- Shift solenoid status grid (TCM DID `0xDD05`) and line pressure (`0xDD04`) populated (M6)
 
 #### 6.4 Body Systems Monitor (BCM) 🟠
 BCM UDS reads:
 - Battery voltage under load · alternator duty cycle
 - Door ajar bitmask with per-door ASCII diagram
-- **Missing:** lighting circuit health table, HVAC blower actual vs. commanded speed
+- Lighting circuit health (BCM DID `0x4003`) and HVAC blower speed (`0xB003`) populated (M6)
 
 #### 6.5 Safety Systems Status (ABS / RCM) 🟡
 ABS and RCM UDS reads:
@@ -270,20 +270,20 @@ ABS and RCM UDS reads:
 #### 6.6 Advanced Driver Assistance (PAM) 🟠
 PAM UDS reads:
 - Eight ultrasonic sensor distances visualized as proximity gauges
-- **Missing:** backup camera status and object detection confidence are never populated
+- Backup camera status (PAM DID `0xE002`) and object detection confidence (`0xE003`) populated (M6)
 
 #### 6.7 Climate Control (HVAC) 🟡
 HVAC UDS reads:
 - Driver/passenger cabin temps (dual-zone)
 - Blend door actual vs. commanded %
 - Evaporator temp · refrigerant pressure · AC compressor load
-- **Missing:** blower speed is never populated
+- Blower speed read from HVAC DID `0xB003` (M6)
 
 #### 6.8 Communication & Infotainment (APIM) 🟠
 APIM UDS reads:
 - GPS fix quality and satellite count
 - Cellular RSSI
-- **Missing:** Bluetooth device count, per-module software version strings
+- Bluetooth device count (APIM DID `0xA003`) and software version string populated (M6)
 
 #### 6.9 Vehicle Analytics & History 🟡
 In-session computed from live data:
@@ -291,22 +291,22 @@ In-session computed from live data:
 - Speed distribution
 - Estimated fuel consumption (PID `0x5E`)
 - Brake and acceleration event counts
-- **Missing:** persistence to `~/.local/share/faraday/analytics.jsonl`
+- Persistence to `~/.local/share/faraday/analytics.jsonl` (M6)
 
 #### 6.10 System Health Monitoring 🟠
 Cross-module status table:
 - Last response time per module
 - Consecutive timeout count
-- **Missing:** module voltage and software version; currently only a heartbeat read
+- Per-module supply voltage (`0x4001`) and software part number (`0xF194`) columns populated round-robin (M6)
 
-#### Technical Implementation 🟠
+#### Technical Implementation ✅
 - New `panels/` module tree inside `faraday-tui` (one file per tab)
-- Per-panel polling intervals are defined
-- Graceful degradation: timed-out modules show `[N/A]`, TUI never panics
+- Per-panel polling intervals with automatic backoff after repeated failures
+- Graceful degradation: failed panels keep their last good data, errors surface in the status bar, TUI never panics (emulator-kill tested)
 - Extended PID catalog in `faraday-core::protocol::j1979` (PIDs `0x06`–`0x62`)
-- **Missing:** adapter `connect()`, background polling for non-active tabs, error propagation, TUI tests
+- Adapter `connect()`, all-tab background polling, error propagation, and TUI tests landed in M6
 
-**Navigation:** `1`–`9` jump to tabs · `←`/`→` cycle · `p` pause · `r` reset · `q` quit
+**Navigation:** `1`–`9` jump to tabs · `←`/`→` cycle · `p` pause · `r` reset · `e` export · `?` help · `q` quit
 
 ## 🚨 Important Disclaimers
 
