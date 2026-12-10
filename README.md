@@ -29,7 +29,7 @@ The honest headline is **Done**. “Built” is useful context for how much work
 
 | Workstream | Weight | Built | Done | Main remaining work |
 |---|---:|---:|---:|---|
-| J1979 / OBD-II | 12% | 85% | 75% | Modes 02/05/06/08, Mode 09 CalID/CVN, DTC descriptions |
+| J1979 / OBD-II | 12% | 92% | 80% | Hardware validation of mode responses; DTC catalog completeness grows over time |
 | UDS services | 12% | 90% | 75% | `0x19`, hardware validation of keepalive/`0x78` timings |
 | ISO-TP transport | 10% | 95% | 85% | Hardware validation of BS/STmin timings and padding on a real adapter |
 | Link / adapters / CAN switching | 8% | 90% | 75% | Real STN/ELM327 adapter validation (HIL); Bluetooth remains unsupported |
@@ -40,7 +40,7 @@ The honest headline is **Done**. “Built” is useful context for how much work
 | Emulator | 5% | 100% | 100% | Complete: multi-frame with FC handshake, `0x27`/`0x2E`, session/security state with S3 timeout, fault injection, refusal/rollback knobs, configurable scenarios |
 | Tests / CI / hardware validation | 6% | 88% | 72% | HIL validation |
 | Docs and packaging | 4% | 80% | 50% | Doc reconciliation sweep and release packaging (M9) |
-| **Total** | **100%** | **88%** | **73%** | |
+| **Total** | **100%** | **89%** | **73%** | |
 
 ### Summary
 
@@ -192,10 +192,10 @@ Configuration writes require (enforced automatically on every `--commit` write):
 ## 🗺️ Development Roadmap
 
 ### Phase 1: Read-only HS-CAN (standard OBD-II) 🟡
-CLI commands: `read-dtc`, `clear-dtc`, `live <pids>`, `vin`
-- **Status:** Working core, partial coverage
-- **Done:** `read-dtc`, `clear-dtc`, `live`, `vin` against the emulator; physical addressing per module, CAN-bus init on every command, unknown-PID rejection, multi-ECU frame filtering (M3)
-- **Missing:** Modes 02/05/06/08, Mode 09 CalID/CVN, DTC descriptions
+CLI commands: `read-dtc`, `clear-dtc`, `live <pids>`, `vin`, `freeze-frame`, `obd-monitoring`, `cal-info`
+- **Status:** Working core, catalog data pending
+- **Done:** `read-dtc` (with SAE J2012 descriptions), `clear-dtc`, `live`, `vin`, freeze frame, OBD monitoring, CalID/CVN against the emulator; physical addressing per module, CAN-bus init on every command, unknown-PID rejection, multi-ECU frame filtering (M3); modes 02/05/06/08 in the core (M8)
+- **Missing:** hardware-validated response data, DTC catalog completeness beyond the common codes
 
 ### Phase 2: UDS basics, full ISO-TP ✅
 CLI commands: `read-did --module <module> <did>`, `session --module <module> extended`
