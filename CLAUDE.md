@@ -27,6 +27,22 @@ What CAN be logged:
 
 **NEVER log whole objects** - always log specific, direct attributes only.
 
+### Documentation Sync Policy
+
+- **Every user-visible change must be reflected in `README.md`** — in the
+  same commit or an immediate follow-up: new or changed commands, flags,
+  outputs, behaviors, build targets, dependencies, scores, or status.
+- When project status changes, update in this order: the README status
+  section (table, summary, review date), then
+  [`docs/project/PROGRESS.md`](docs/project/PROGRESS.md) score history, then
+  the owning milestone evidence log.
+- The README must never contradict itself or its sources of truth
+  (`docs/project/MILESTONES.md`, `docs/project/PROGRESS.md`,
+  `docs/project/RELEASE_CRITERIA.md`). No stale dates, no claims of
+  unshipped work, no references to removed files or targets.
+- Before committing doc-affecting changes, re-check every command example
+  and make target against the real CLI and Makefile.
+
 ## Project Overview
 
 `faraday` is a Rust CLI tool for communicating with the Ford Fusion 2017 SEL via OBD-II. It performs diagnostics and configuration through FORScan-compatible adapters using CAN bus protocols (HS-CAN + MS-CAN).
