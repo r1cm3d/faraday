@@ -108,29 +108,37 @@ The project follows a strict 5-layer architecture:
 
 Understanding Ford vehicle diagnostics requires knowledge of various automotive protocols, bus architectures, and diagnostic concepts. The following documentation provides detailed explanations of the technical terms and concepts used throughout this project:
 
-### Core Concepts
+### System and Architecture
+- **[SPEC](docs/SPEC.md)** - Technical specification: vehicle context, protocol model, safety design
+- **[Architecture](docs/ARCHITECTURE.md)** - arc42-style architecture documentation
+- **[Data Flow](docs/DATA_FLOW.md)** - Byte-level sequence diagrams for the four major operation flows
+
+### Vehicle and Protocol Reference (`docs/reference/`)
 - **[DTCs](docs/reference/DTCs.md)** - Diagnostic Trouble Codes: standardized fault codes stored in vehicle modules
 - **[As-Built](docs/reference/AsBuilt.md)** - Configuration data that defines vehicle feature behavior and settings
 - **[DIDs](docs/reference/DIDs.md)** - Data Identifiers used to access specific data within vehicle modules
-
-### Protocols and Standards
 - **[UDS](docs/reference/UDS.md)** - Unified Diagnostic Services (ISO 14229): advanced diagnostic protocol
 - **[FORScan](docs/reference/FORScan.md)** - Popular Ford diagnostic software and its relationship to Faraday
-
-### Hardware and Communication
-- **[Adapters](docs/hardware/Adapters.md)** - OBD-II adapters and their differences, compatibility requirements
-- **[Device Detection](docs/DeviceDetection.md)** - Guide for identifying and configuring OBD-II adapter device paths
 - **[HS-CAN](docs/reference/HS-CAN.md)** - High-Speed CAN bus: powertrain modules (PCM, TCM, ABS, RCM, PSCM) via pins 6/14
 - **[MS-CAN](docs/reference/MS-CAN.md)** - Medium-Speed CAN bus: body control modules (BCM, IPC, APIM, HVAC, DSM, PAM) via pins 3/11
+- **[ADRs](docs/reference/adr/)** - Architecture decision records
 
-Each document is written specifically for the **Ford Fusion 2017 SEL** context and explains how these concepts apply to the Faraday project's implementation.
+### Hardware (`docs/hardware/`)
+- **[Adapters](docs/hardware/Adapters.md)** - OBD-II adapters and their differences, compatibility requirements
+- **[Validation Guide](docs/hardware/HARDWARE_VALIDATION.md)** - Physical setup, adapter detection, emulator rehearsal, troubleshooting
+- **[Validation Log](docs/hardware/HARDWARE_VALIDATION_LOG.md)** - On-vehicle validation status board and per-validation runbooks
 
-### Project Governance
-- **[CHANGELOG](CHANGELOG.md)** - Release notes per milestone
-- **[SECURITY](SECURITY.md)** - Write-safety design, known limits, and reporting
-- **[Release Criteria](docs/project/RELEASE_CRITERIA.md)** - 1.0 exit criteria and residual-risk register
+### Project (`docs/project/`)
 - **[Milestones](docs/project/MILESTONES.md)** - Milestone plan with per-checkpoint status detail
 - **[Progress](docs/project/PROGRESS.md)** - Weighted score rubric and score history
+- **[Release Criteria](docs/project/RELEASE_CRITERIA.md)** - 1.0 exit criteria and residual-risk register
+- **[Evidence logs](docs/project/milestones/)** - One versioned evidence log per milestone
+
+Each reference document is written specifically for the **Ford Fusion 2017 SEL** context and explains how these concepts apply to the Faraday project's implementation.
+
+### Root Governance Documents
+- **[CHANGELOG](CHANGELOG.md)** - Release notes per milestone
+- **[SECURITY](SECURITY.md)** - Write-safety design, known limits, and reporting
 
 ### Workspace Structure
 
@@ -143,7 +151,13 @@ faraday/
 │   ├── faraday-asbuilt/    # As-built blocks catalog (data-only)
 │   ├── faraday-tui/        # Live data viewer (ratatui)
 │   └── faraday-emu/        # PTY-based ECU emulator, produces `faraday-emu` executable
-└── docs/SPEC.md            # Technical specification
+├── docs/
+│   ├── SPEC.md             # Technical specification
+│   ├── ARCHITECTURE.md     # Architecture documentation
+│   ├── reference/          # Vehicle and protocol knowledge + ADRs
+│   ├── hardware/           # Adapter docs, validation guide and log
+│   └── project/            # Milestones, progress, release criteria, evidence logs
+└── CHANGELOG.md, SECURITY.md
 ```
 
 ## ✏️ Phase 4 Commands — Security Access + Write

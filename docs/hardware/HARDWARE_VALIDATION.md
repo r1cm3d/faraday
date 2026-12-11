@@ -1,749 +1,171 @@
 # Hardware Validation Guide
 
-This guide provides step-by-step instructions for manually validating the Faraday project with actual OBD-II hardware connected to your computer and vehicle.
+> **Per-validation steps live in
+> [HARDWARE_VALIDATION_LOG.md](HARDWARE_VALIDATION_LOG.md)** — the runbooks
+> (commands, expected results, record tables) and the status board. This
+> guide covers everything around them: physical setup, adapter detection,
+> the emulator rehearsal, troubleshooting, and safety rules. Read it once
+> before your first garage session; consult it when something misbehaves.
 
 ## Prerequisites
 
 ### Hardware Requirements
 
-- **OBD-II Adapter**: Vgate vLinker FS (USB/Bluetooth) or compatible ELM327-based adapter
-- **Vehicle**: Ford Fusion 2017 SEL (primary target) or compatible Ford vehicle
-- **Computer**: Linux system with USB ports
-- **Cables**: USB cable for adapter connection
+- **OBD-II adapter**: Vgate vLinker FS (USB) or a compatible ELM327-based
+  adapter — see [Adapters.md](Adapters.md) for the compatibility matrix
+- **Vehicle**: Ford Fusion 2017 SEL (primary target)
+- **Computer**: Linux system with a USB port
+- **USB cable** for the adapter
 
 ### Software Prerequisites
 
-- Faraday project built and installed
-- Appropriate device permissions for serial/USB access
-- Vehicle in proper diagnostic state
+- Release binaries built and verified: `make release/verify`
+- Serial device permissions for your user (see [Device Path Detection](#device-path-detection))
+- Vehicle in a safe diagnostic state (checklist below)
 
 ### Safety Checklist
 
 **⚠️ CRITICAL SAFETY REQUIREMENTS**
 
 Before connecting to your vehicle:
-- [ ] Engine OFF, ignition in KOEO (Key On Engine Off) position
-- [ ] Battery voltage ≥ 12.4V (check with multimeter if uncertain)
-- [ ] No active communication DTCs in vehicle
+
+- [ ] Engine OFF, ignition in KOEO (Key On, Engine Off) position
+- [ ] Battery voltage ≥ 12.4 V (check with a multimeter if uncertain)
+- [ ] No active communication DTCs in the vehicle
 - [ ] Parking brake engaged
-- [ ] Vehicle in safe, well-ventilated area
+- [ ] Vehicle in a safe, well-ventilated area
 
 ## Hardware Setup
 
-### 1. Adapter Connection
+### Adapter Connection
 
-#### USB Adapter Setup
 ```bash
-# Connect vLinker FS via USB
-# Check if adapter is detected
+# Connect the vLinker FS via USB, then check detection
 lsusb | grep -i "cp210x\|ftdi\|prolific"
 
-# Check serial device creation
+# Check the serial device was created
 ls -la /dev/ttyUSB* /dev/ttyACM*
-
-# Verify permissions (add user to dialout group if needed)
-groups $USER | grep dialout
-# If not in dialout group:
-sudo usermod -a -G dialout $USER
-# Then logout and login again
 ```
 
-#### Bluetooth Adapters (not supported)
+Bluetooth adapters are **not supported** — use a USB adapter.
 
-Faraday does not support Bluetooth adapters — see
-[Adapters.md](Adapters.md) for the compatibility matrix and the reasons.
-Use a USB adapter (vLinker FS or a generic ELM327).
+### Device Path Detection
 
-### 2. Device Path Detection
+1. **Baseline**: list existing serial devices *before* connecting:
+   ```bash
+   ls /dev/tty*
+   ```
+2. **Connect** the adapter to the vehicle's OBD-II port and the laptop; wait
+   2–3 seconds for enumeration.
+3. **Find the new device**: list again — the new entry is the adapter.
+   Common paths:
+   - `/dev/ttyUSB0` — FTDI-based adapters (most common)
+   - `/dev/ttyACM0` — CDC ACM adapters
+4. **Verify with kernel messages**:
+   ```bash
+   dmesg | tail -10
+   # expect: ftdi_sio ... converter now attached to ttyUSB0
+   ```
+5. **Non-default paths**: pass the path explicitly or via the environment:
+   ```bash
+   faraday --adapter /dev/ttyACM0 vin
+   export FARADAY_ADAPTER=/dev/ttyACM0
+   ```
+6. **Multiple USB serial devices**: unplug what you don't need, or create a
+   udev rule for a stable name:
+   ```bash
+   lsusb
+   udevadm info --name=/dev/ttyUSB0
+   ```
+
+The adapter must be configured for **HS-CAN at 500 kbps, 11-bit CAN IDs,
+ISO 15765-4 (CAN 11/500)** — the default behavior of the vLinker FS and
+quality ELM327 clones.
+
+### Vehicle Connection
+
+1. **Locate the OBD-II port**: usually under the dashboard, left of the
+   steering column
+2. **Connect the adapter**: firmly seated, LED indicators active
+3. **Key to ON**, engine OFF (KOEO) — unless the runbook says otherwise
+
+## Emulator Rehearsal
+
+Run every planned validation against the emulator **first**. This proves the
+command lines, output formats, and your own familiarity before the car is
+involved, and it is required by the log's session rules.
 
 ```bash
-# Find your adapter device path
-faraday --help  # Check default path
-ls -la /dev/tty*    # List all tty devices
-
-# Common device paths:
-# USB: /dev/ttyUSB0, /dev/ttyUSB1
-# Some adapters: /dev/ttyACM0
+make emu                       # starts faraday-emu, symlink at /tmp/faraday-dev
+faraday --adapter /tmp/faraday-dev vin
+faraday --adapter /tmp/faraday-dev asbuilt show --module bcm --feature unlock_beeps
 ```
 
-### 3. Vehicle Connection
+The emulator boots with VIN `1FA6P8TH5H5123456`, ~800 rpm (engine running —
+use `--engine-off` to rehearse write preconditions), and ~14.1 V. Its fault
+knobs (`--fail-write-after N`, refusal modes) let you rehearse failure paths
+too. Full details: `faraday-emu --help`.
 
-1. **Locate OBD-II Port**: Usually under dashboard, left of steering column
-2. **Connect Adapter**: Firmly insert into OBD-II port (ensure good connection)
-3. **Turn Key to ON**: Ignition ON, engine OFF (KOEO position)
-4. **Verify Adapter Power**: Check for LED indicators on adapter
+## Troubleshooting
 
-## Phase 1 Validation: Read-only HS-CAN (OBD-II)
-
-### Test Environment Setup
+### No device found
 
 ```bash
-# Set adapter path (adjust as needed)
-export FARADAY_ADAPTER="/dev/ttyUSB0"
-
-# Or specify with each command:
-# faraday --adapter /dev/ttyUSB0 <command>
+ls -la /dev/ttyUSB* /dev/ttyACM*   # physical connection
+dmesg | tail -20                   # enumeration errors
+ls -la /dev/ttyUSB0                # permission bits
 ```
 
-### 1.1 VIN Reading
+Checklist: different USB port, different cable (data vs power-only), adapter
+LED on, ELM327-compatible firmware.
 
-**Test basic connectivity and vehicle identification:**
+### Permission denied
 
 ```bash
-# Test J1979 method (standard OBD-II)
-faraday vin --method j1979 --verbose
-
-# Expected result: 17-character VIN displayed
-# Example: 3FA6P0HD9HR123456
-
-# Test UDS method
-faraday vin --method uds --verbose
-
-# Expected result: Same VIN via UDS protocol
+sudo usermod -a -G dialout $USER   # then log out and back in
 ```
 
-**Validation checklist:**
-- [ ] VIN matches vehicle registration/title
-- [ ] 17 characters, starts with 3FA (Ford North America)
-- [ ] No communication errors
-- [ ] Reasonable response time (< 5 seconds)
+### Communication timeouts
 
-### 1.2 DTC Reading
+- Verify the vehicle is in KOEO
+- Try a different USB port
+- Check adapter LED indicators
 
-**Test diagnostic trouble code functionality:**
+### Protocol errors
 
 ```bash
-# Read stored DTCs from PCM
-faraday read-dtc --module pcm --stored --verbose
-
-# Read pending DTCs
-faraday read-dtc --module pcm --pending --verbose
-
-# Read permanent DTCs
-faraday read-dtc --module pcm --permanent --verbose
-
-# Test other modules
-faraday read-dtc --module tcm --stored --verbose
-faraday read-dtc --module abs --stored --verbose
+faraday -vvv vin 2> faraday-debug.log
 ```
 
-**Validation checklist:**
-- [ ] Command completes without errors
-- [ ] DTCs displayed in standard format (P0XXX, B0XXX, etc.)
-- [ ] "No DTCs found" message if vehicle is healthy
-- [ ] DTC descriptions make sense for vehicle state
-
-### 1.3 Live Data Reading
-
-**Test real-time PID data:**
-
-```bash
-# Read engine RPM (PID 0C)
-faraday live 0C --interval 1000 --verbose
-
-# Read vehicle speed (PID 0D)
-faraday live 0D --interval 1000 --verbose
-
-# Read multiple PIDs
-faraday live 0C,0D,05 --interval 500 --verbose
-# 0C = RPM, 0D = Speed, 05 = Engine coolant temp
-
-# Test with engine running (if safe to do so)
-# Start engine and observe changing values
-```
-
-**Validation checklist:**
-- [ ] Data updates at specified interval
-- [ ] Values are reasonable (RPM=0 when engine off, etc.)
-- [ ] No communication timeouts
-- [ ] Can stop with Ctrl+C cleanly
-- [ ] Multiple PIDs work correctly
-
-### 1.4 DTC Clearing
-
-**⚠️ WARNING: Only clear DTCs if you understand the implications**
-
-```bash
-# Clear DTCs (will turn off check engine light)
-faraday clear-dtc --module pcm --verbose
-
-# Verify DTCs are cleared
-faraday read-dtc --module pcm --stored --verbose
-```
-
-**Validation checklist:**
-- [ ] Command executes successfully
-- [ ] Check engine light turns off (if it was on)
-- [ ] Subsequent DTC read shows no codes
-- [ ] No new DTCs generated by clearing process
-
-## Phase 2 Validation: UDS Basics and ISO-TP
-
-### 2.1 Diagnostic Sessions
-
-**Test UDS session control:**
-
-```bash
-# Default diagnostic session
-faraday session --module pcm default --verbose
-
-# Extended diagnostic session
-faraday session --module pcm extended --verbose
-
-# Test with other modules
-faraday session --module bcm extended --verbose
-faraday session --module ipc extended --verbose
-```
-
-**Validation checklist:**
-- [ ] Session changes are acknowledged
-- [ ] No negative responses
-- [ ] Extended session allows additional functionality
-- [ ] Can return to default session
-
-### 2.2 Data Identifier Reading
-
-**Test UDS DID reading:**
-
-```bash
-# Read VIN via UDS (DID F190)
-faraday read-did --module pcm F190 --verbose
-
-# Read diagnostic specification version
-faraday read-did --module pcm F010 --verbose
-
-# Read ECU serial number
-faraday read-did --module pcm F18C --verbose
-
-# Test MS-CAN modules
-faraday read-did --module bcm F190 --verbose
-faraday read-did --module ipc F190 --verbose
-```
-
-**Validation checklist:**
-- [ ] DIDs return expected data formats
-- [ ] VIN matches previous VIN reading
-- [ ] Different modules respond appropriately
-- [ ] MS-CAN modules (BCM, IPC) work correctly
-
-## Phase 3 Validation: MS-CAN + As-Built Reads
-
-This section covers two validation tracks: a simulator track (no hardware required) and a physical device track.
-
-### Track A — Simulator (faraday-emu)
-
-#### Prerequisites
-
-```bash
-cargo build
-```
-
-#### Steps
-
-**1. Start the emulator.** It prints the PTY slave path on stdout.
-
-```bash
-cargo run -p faraday-emu
-# Output example: Listening on /dev/pts/3
-```
-
-Keep it running and open a second terminal for the steps below.
-
-**2. Dump BCM as-built configuration.**
-
-```bash
-faraday --adapter /dev/pts/3 asbuilt dump --module bcm
-```
-
-Expected output (YAML):
-
-```yaml
-blocks:
-  - id: 726-01
-    description: BCM Configuration Block 01 - Lighting and DRL
-    did: '0x0701'
-    data: 0000000004030000
-    features:
-      - name: drl_enabled
-        description: Daytime Running Lights Enable
-        value: DRL Enabled
-        raw: 1
-      - name: auto_headlights
-        description: Automatic Headlight Control
-        value: Manual Headlights Only
-        raw: 0
-      - name: welcome_lighting
-        description: Welcome Lighting Duration
-        value: 3 seconds
-        raw: 3
-  - id: 726-02
-    ...
-```
-
-**3. Show a single feature.**
-
-```bash
-faraday --adapter /dev/pts/3 asbuilt show --module bcm --feature drl_enabled
-```
-
-Expected:
-
-```
-drl_enabled: DRL Enabled (raw: 1)
-```
-
-**4. Dump IPC configuration.**
-
-```bash
-faraday --adapter /dev/pts/3 asbuilt dump --module ipc
-```
-
-Expected: blocks `720-01` and `720-02`. Block `720-01` must show `show_digital_speedometer: Digital Speedometer Shown`. Block `720-02` must show `welcome_animation: Animation Enabled` and `gauge_brightness: Level 6`.
-
-**5. Verify YAML idempotency.**
-
-```bash
-faraday --adapter /dev/pts/3 asbuilt dump --module bcm > a.yaml
-faraday --adapter /dev/pts/3 asbuilt dump --module bcm > b.yaml
-diff a.yaml b.yaml
-echo "Exit code: $?"   # must print 0
-```
-
-**6. Confirm error on unknown feature.**
-
-```bash
-faraday --adapter /dev/pts/3 asbuilt show --module bcm --feature nonexistent
-echo "Exit code: $?"   # must be non-zero
-```
-
-Expected: error message `unknown feature: nonexistent`.
-
-**7. Confirm error for unsupported module.**
-
-```bash
-faraday --adapter /dev/pts/3 asbuilt dump --module tcm
-echo "Exit code: $?"   # must be non-zero
-```
-
-Expected: error message about no as-built blocks defined.
-
-### Track B — Physical Device
-
-#### 3.1 As-Built Dump
-
-```bash
-# Dump all known BCM blocks
-faraday asbuilt dump --module bcm --verbose
-
-# Dump IPC and PCM
-faraday asbuilt dump --module ipc --verbose
-faraday asbuilt dump --module pcm --verbose
-```
-
-**Validation checklist:**
-- [ ] Command completes without errors
-- [ ] Output is human-readable YAML with feature names and values
-- [ ] Re-running produces identical output (idempotent)
-- [ ] MS-CAN switching works (BCM/IPC differ from PCM bus)
-
-#### 3.2 Feature Show
-
-```bash
-# Read a specific feature from BCM
-faraday asbuilt show --module bcm --feature drl_enabled
-faraday asbuilt show --module bcm --feature auto_lock_on_drive
-
-# Read IPC features
-faraday asbuilt show --module ipc --feature speed_units
-faraday asbuilt show --module ipc --feature show_digital_speedometer
-```
-
-**Validation checklist:**
-- [ ] Feature values make sense for current vehicle configuration
-- [ ] Boolean features display true/false descriptions
-- [ ] Enumerated features display correct option names
-
-#### Known Constraints
-
-- **MS-CAN switching**: the vLinker FS automatically switches to the 125 kbps MS-CAN bus when communicating with BCM/IPC addresses. If reads time out, verify the adapter firmware version and that MS-CAN wiring (pins 3/11) is connected.
-- **Extended session**: `read_asbuilt_block` automatically enters UDS extended diagnostic session (service `0x10 0x03`) before reading each DID. No manual session setup is needed.
-- **No active DTCs**: communication DTCs on the MS-CAN bus can prevent extended session entry. Clear them with `faraday clear-dtc --module bcm` if reads fail with `Conditions not correct (0x22)`.
-
----
-
-## Phase 4 Validation: Security Access + Write
-
-> **⚠️ IMPORTANT:** Start with dry-run and snapshot commands before any real writes.
-> The seed→key algorithm (`0xB3CA_4057` XOR mask) requires hardware validation.
-> Capture a real seed/key pair from the vehicle to confirm the algorithm is correct.
-
-### 4.1 Snapshot Capture
-
-```bash
-# Capture BCM snapshot before any changes
-faraday asbuilt snapshot --module bcm --verbose
-
-# Save to a specific path
-faraday asbuilt snapshot --module bcm --output ./bcm_before.json --verbose
-
-# Verify the file was created
-cat ~/.local/share/faraday/snapshots/bcm_*.json | head -20
-```
-
-**Validation checklist:**
-- [ ] Snapshot file created successfully
-- [ ] JSON is valid and contains block data with correct hex bytes
-- [ ] Timestamp is present and correct
-- [ ] File is saved to `~/.local/share/faraday/snapshots/` by default
-
-### 4.2 Dry-Run Write
-
-Dry-run is the default; every write requires an explicit `--commit`:
-
-```bash
-# Dry-run (default): checks the feature, shows the diff, writes nothing
-faraday asbuilt write --module bcm --feature drl_enabled --value true --yes --verbose
-
-# Verify the audit log entry was created with dry_run=true
-tail -1 ~/.local/share/faraday/audit.jsonl
-```
-
-**Validation checklist:**
-- [ ] Output shows "Before" and "After" hex diff
-- [ ] Output prints `Mode: dry run` and `[DRY RUN] no changes written to vehicle`
-- [ ] Audit log entry has `"dry_run":true`
-- [ ] No snapshot file is created (snapshots are taken only for real writes)
-- [ ] Vehicle behavior is unchanged
-
-### 4.3 Seed→Key Algorithm Validation
-
-**This step must be done before any real write.**
-
-Capture the seed that the BCM returns and derive the expected key:
-
-```bash
-# Use verbose UDS session to capture seed
-faraday -vv session --module bcm extended 2>&1 | grep -i seed
-```
-
-Compare the key computed by `seed_key::compute_key` against the value the ECU
-accepts. If the ECU returns NRC `0x35` (Invalid key), the XOR mask
-`0xB3CA_4057` is wrong for your vehicle and the algorithm needs updating in
-`crates/faraday-core/src/protocol/seed_key.rs`.
-
-**Validation checklist:**
-- [ ] ECU responds with `0x67 0x02` (positive key acceptance) — not NRC 0x35
-- [ ] If NRC 0x35 is received: record the seed bytes and expected key, update `compute_key`
-
-### 4.4 Real Write (only after 4.3 passes)
-
-Every real write runs the preconditions first (KOEO, battery ≥ 12.4 V, no
-communication DTCs), captures a **full-module snapshot**, writes, and verifies
-the block by reading it back. Choose a safe, reversible feature such as unlock
-beep count:
-
-```bash
-# 1. Capture a baseline snapshot
-faraday asbuilt snapshot --module bcm --output ./bcm_baseline.json
-
-# 2. Read the current value
-faraday asbuilt show --module bcm --feature unlock_beeps
-
-# 3. Write a new value (preconditions run automatically; confirm prompt appears)
-faraday asbuilt write --module bcm --feature unlock_beeps --value 1 --commit --verbose
-
-# 4. Verify the new value
-faraday asbuilt show --module bcm --feature unlock_beeps
-
-# 5. Test physically (lock/unlock with key fob — listen for beeps)
-
-# 6. Restore from snapshot (also requires --commit)
-faraday asbuilt restore ./bcm_baseline.json --commit --verbose
-
-# 7. Verify restored value
-faraday asbuilt show --module bcm --feature unlock_beeps
-```
-
-**Validation checklist:**
-- [ ] Preconditions pass silently (with `-vv`, the `write preconditions met` log line appears)
-- [ ] Security access granted (no NRC errors)
-- [ ] Write completes successfully and reports `verified by read-back`
-- [ ] Physical behavior matches written value (beep count changes)
-- [ ] Audit log entry has `"dry_run":false,"result":"ok"`
-- [ ] Full-module snapshot file exists in `~/.local/share/faraday/snapshots/` and contains every catalogued BCM block
-- [ ] Restore command returns value to original
-- [ ] Physical behavior returns to original after restore
-
-### 4.5 Programming DID Guard
-
-Verify that writes to reserved DIDs are blocked:
-
-```bash
-# This should be rejected without contacting the vehicle
-faraday asbuilt write --module pcm --feature any_feature --value 1 2>&1 | grep blocked
-# Expected: error containing "blocked for safety"
-```
-
-**Validation checklist:**
-- [ ] Command is rejected locally before any CAN traffic
-
-### 4.6 M4 Write-Safety HIL Test Plan
-
-Formal acceptance tests for the M4 milestone. Each row maps to an exit
-criterion in `../project/milestones/M4-write-safety.md`. Record the date, VIN, and
-adapter firmware for every executed row in the evidence log.
-
-| # | Test | Setup | Expected result |
-|---|---|---|---|
-| H1 | Successful write reads back identical | KOEO, battery ≥ 12.4 V, no DTCs | `asbuilt write --commit` exits 0, prints `verified by read-back`, audit entry `result:"ok"` |
-| H2 | Induced read-back mismatch rolls back | Emulator `--mangle-write-readback` (validated); hardware repeat is a follow-up once a safe injection method exists | Write fails, output reports `rolled back`, block reads back with the original bytes |
-| H3 | Engine running refuses the write | Engine idling | Refusal message contains `engine is running`; no session is opened |
-| H4 | Low battery refuses the write | Headlights on / charger disconnected until voltage < 12.4 V | Refusal message contains `below the 12.4 V minimum` |
-| H5 | Communication DTC refuses the write | A module storing a U-code (or scan tool injected) | Refusal message names the U-code |
-| H6 | Restore whitelist rejects foreign DIDs | Snapshot edited to contain a DID outside the catalog | Refusal before any vehicle traffic |
-| H7 | Restore whitelist rejects wrong lengths | Snapshot block length altered | Refusal naming the expected length |
-| H8 | Full-module snapshot completeness | Write with `--commit`, then inspect the snapshot JSON | Snapshot contains every catalogued block of the module |
-| H9 | Rate limiting between writes | Profile apply with ≥ 2 features, `-vv` | Consecutive `0x2E` requests are spaced ≥ 250 ms apart in the trace |
-| H10 | BUS ERROR backoff | Adapter briefly loaded (or emulator `--fault bus-error`) | Read retries up to 3 times with backoff, then a clear error |
-
-H2 on real hardware requires a controlled way to corrupt a block between the
-write and the read-back; until such a method exists, H2 is validated on the
-emulator and re-checked during M8/M9 hardware sessions. All other rows are
-executable as written.
-
-### 4.7 Refusal Smoke Tests on Hardware
-
-Quick negative checks that need no special setup beyond the vehicle state:
-
-```bash
-# Engine running -> refused
-faraday asbuilt write --module bcm --feature drl_enabled --value true --commit --yes
-
-# Charger disconnected / lights on until below 12.4 V -> refused
-faraday asbuilt write --module bcm --feature drl_enabled --value true --commit --yes
-
-# Restore a doctored snapshot -> refused before any write
-faraday asbuilt restore ./doctored_snapshot.json --yes
-```
-
-**Validation checklist:**
-- [ ] Every refusal prints an actionable reason, never a bare transport error
-- [ ] No diagnostic session was left open after a refusal (the next command enters a fresh session)
-
-## Phase 5 Validation: TUI Application
-
-### 5.1 Live Data Visualization
-
-**Test the TUI application:**
-
-```bash
-# Start TUI with default settings
-faraday-tui --adapter /dev/ttyUSB0 --verbose
-
-# Start with faster update rate
-faraday-tui --adapter /dev/ttyUSB0 --interval 250 --verbose
-```
-
-**TUI Validation checklist:**
-- [ ] TUI interface loads without errors
-- [ ] Live data displays and updates
-- [ ] Data values are reasonable
-- [ ] Interface is responsive
-- [ ] Can exit cleanly with 'q' or Ctrl+C
-- [ ] No UI corruption or flickering
-
-### 5.2 TUI Stress Testing
-
-**Test TUI under various conditions:**
-
-```bash
-# Test with very fast updates
-faraday-tui --interval 100 --verbose
-
-# Test with slow updates
-faraday-tui --interval 2000 --verbose
-
-# Test terminal resizing (resize terminal window while running)
-# Test keyboard responsiveness
-```
-
-**Stress Test checklist:**
-- [ ] Fast updates don't cause errors
-- [ ] Terminal resizing works correctly
-- [ ] No memory leaks during extended use
-- [ ] Performance remains stable
-
-## Advanced Hardware Testing
-
-### Network Testing
-
-**Test both CAN networks:**
-
-```bash
-# Test HS-CAN modules (500 kbps)
-faraday read-dtc --module pcm --verbose  # PCM
-faraday read-dtc --module tcm --verbose  # TCM
-faraday read-dtc --module abs --verbose  # ABS
-
-# Test MS-CAN modules (125 kbps)
-faraday read-dtc --module bcm --verbose  # BCM
-faraday read-dtc --module ipc --verbose  # IPC
-```
-
-### Adapter Compatibility Testing
-
-**Test with different adapters (if available):**
-
-```bash
-# Test each adapter with same commands
-# Compare response times and reliability
-# Document any differences in behavior
-```
-
-## Troubleshooting Guide
-
-### Common Connection Issues
-
-#### No Device Found
-```bash
-# Check physical connection
-ls -la /dev/ttyUSB* /dev/ttyACM*
-
-# Check USB connection
-dmesg | tail -20
-
-# Check permissions
-ls -la /dev/ttyUSB0  # Should be accessible by user
-```
-
-#### Communication Timeouts
-```bash
-# Try different baud rates (usually not needed with ELM327)
-# Check adapter LED indicators
-# Verify vehicle is in KOEO position
-# Try different USB port
-```
-
-#### Protocol Errors
-```bash
-# Check adapter compatibility
-# Verify vehicle model compatibility
-# Try with verbose logging to see exact errors
-faraday vin --verbose -vv
-```
-
-### Vehicle-Specific Issues
-
-#### Ford Fusion 2017 SEL Specific
-- **AS-BUILT Access**: May require Security Access for some modules
-- **Module Addressing**: Verify correct CAN IDs for your specific trim level
-- **Network Timing**: Some modules may need longer timeouts
-
-#### Other Ford Vehicles
-- **Different CAN Layout**: Module addresses may differ
-- **Protocol Support**: Older vehicles may not support all UDS features
-- **Network Speed**: Some older vehicles use different CAN speeds
+Read the log for the exact AT command or UDS exchange that failed — the
+trace lines are also the evidence format the validation runbooks use.
+
+### Vehicle-specific notes (Ford Fusion 2017 SEL)
+
+- Some as-built data may require security access (expected — see the M4
+  runbooks in the log)
+- Module CAN addresses for this vehicle are documented in
+  [../reference/HS-CAN.md](../reference/HS-CAN.md) and
+  [../reference/MS-CAN.md](../reference/MS-CAN.md)
+- Other Ford vehicles differ in module layout and supported services; do not
+  extrapolate results
 
 ## Safety Warnings and Best Practices
 
-### Critical Safety Rules
+### Critical safety rules
 
 1. **Never run diagnostics while driving**
-2. **Always engage parking brake during testing**
-3. **Don't leave ignition on for extended periods** (battery drain)
+2. **Always engage the parking brake during testing**
+3. **Don't leave the ignition on for extended periods** (battery drain)
 4. **Monitor battery voltage during long sessions**
 5. **Never clear DTCs without understanding their meaning**
-6. **Create backups before any write operations** (`faraday asbuilt snapshot --module <module>`)
+6. **Create a snapshot before any write operation**
+   (`faraday asbuilt snapshot --module <module>`)
 
-### Best Practices
+### Best practices
 
-1. **Test incrementally**: Start with simple commands, build up complexity
-2. **Document findings**: Keep notes of successful configurations
-3. **Verify twice**: Always double-check critical operations
-4. **Have backup plan**: Know how to reset/recover if something goes wrong
-
-## Expected Results Summary
-
-### Phase 1 (Complete ✅)
-- **VIN reading**: Should return 17-character Ford VIN
-- **DTC reading**: Should complete without errors, may return DTCs if present
-- **Live data**: Should stream real-time values at specified intervals
-- **DTC clearing**: Should successfully clear existing codes
-
-### Phase 2 (Complete ✅)
-- **Sessions**: Should successfully change diagnostic sessions
-- **DID reading**: Should return valid data identifiers
-- **UDS commands**: Should work with both HS-CAN and MS-CAN modules
-
-### Phase 3 (Complete ✅)
-- **As-built dump**: Should return YAML with feature names and values for BCM, IPC, PCM
-- **Feature show**: Should return the correct interpreted value for known features
-
-### Phase 4 (Complete ✅)
-- **Snapshot**: Should create JSON file in `~/.local/share/faraday/snapshots/`
-- **Dry-run write**: Should show diff and log entry without writing to vehicle
-- **Real write**: Should change physical behavior and produce audit log entry (requires seed→key validation)
-- **Restore**: Should return module to previous state from snapshot
-- **Audit log**: Each operation appends one JSONL line to `~/.local/share/faraday/audit.jsonl`
-
-### Phase 5 TUI (Complete ✅)
-- **Interface**: Should display clean, updating interface
-- **Live data**: Should show real-time vehicle data
-- **Performance**: Should be responsive and stable
-
-## Hardware Validation Checklist
-
-Use this checklist for complete validation:
-
-### Setup
-- [ ] Hardware connected and detected
-- [ ] Device permissions configured
-- [ ] Vehicle in safe diagnostic state
-- [ ] Battery voltage adequate
-
-### Phase 1 Testing
-- [ ] VIN reading successful (both methods)
-- [ ] DTC reading works (all types)
-- [ ] Live data streaming functional
-- [ ] DTC clearing works (if testing)
-
-### Phase 2 Testing
-- [ ] Diagnostic sessions controllable
-- [ ] DID reading successful
-- [ ] UDS commands work on all modules
-
-### Phase 3 Testing
-- [ ] As-built dump produces correct YAML for BCM, IPC, PCM
-- [ ] Feature show returns expected values
-
-### Phase 4 Testing
-- [ ] Snapshot creates valid JSON file
-- [ ] Dry-run write shows diff without touching vehicle
-- [ ] Seed→key algorithm validated (ECU accepts key — no NRC 0x35)
-- [ ] Real write changes physical behavior
-- [ ] Restore returns module to original state
-- [ ] Audit log entries are correct JSONL
-- [ ] Programming DID guard rejects F0xx/F1xx writes
-
-### Phase 5 Testing
-- [ ] TUI launches and runs stably
-- [ ] Live data visualization working
-- [ ] Interface responsive and clean
-
-### Safety Verification
-- [ ] No unexpected vehicle behavior
-- [ ] No new DTCs generated by testing
-- [ ] Vehicle systems function normally after testing
-- [ ] All safety protocols followed
-
-## Documentation
-
-After validation, document:
-- **Adapter model and connection method used**
-- **Vehicle details (year, model, trim, VIN)**
-- **Successful command examples with outputs**
-- **Any issues encountered and solutions**
-- **Performance observations (response times, reliability)**
-- **Recommendations for future users**
-
-This hardware validation ensures the Faraday project works correctly with real automotive systems and provides confidence in the implementation quality.
+1. **Rehearse on the emulator first** — every time
+2. **Capture everything with `-vvv`** — the frame logs are the validation
+   evidence
+3. **Change one thing at a time** and verify physically where possible
+4. **Restore after every write experiment** and confirm the baseline

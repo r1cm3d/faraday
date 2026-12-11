@@ -75,8 +75,15 @@ faraday/
 │   ├── faraday-core/       # Core library: link + transport + protocol + commands
 │   ├── faraday-cli/        # CLI binary (clap), produces `faraday` executable
 │   ├── faraday-asbuilt/    # As-built blocks catalog (data-only)
-│   └── faraday-tui/        # Live data viewer (ratatui)
-└── docs/SPEC.md           # Technical specification
+│   ├── faraday-tui/        # Live data viewer (ratatui)
+│   └── faraday-emu/        # PTY-based ECU emulator, produces `faraday-emu` executable
+├── docs/
+│   ├── SPEC.md             # Technical specification
+│   ├── ARCHITECTURE.md     # Architecture documentation
+│   ├── reference/          # Vehicle and protocol knowledge + ADRs
+│   ├── hardware/           # Adapter docs, validation guide and log
+│   └── project/            # Milestones, progress, release criteria, evidence logs
+└── CHANGELOG.md, SECURITY.md
 ```
 
 ### Layered Architecture
