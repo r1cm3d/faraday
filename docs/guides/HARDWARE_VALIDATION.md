@@ -48,28 +48,21 @@ sudo usermod -a -G dialout $USER
 # Then logout and login again
 ```
 
-#### Bluetooth Adapter Setup (if applicable)
-```bash
-# Scan for Bluetooth devices
-bluetoothctl scan on
+#### Bluetooth Adapters (not supported)
 
-# Look for vLinker FS device
-# Pair and connect following adapter instructions
-
-# Check for created serial device
-ls -la /dev/rfcomm*
-```
+Faraday does not support Bluetooth adapters — see
+[Adapters.md](../Adapters.md) for the compatibility matrix and the reasons.
+Use a USB adapter (vLinker FS or a generic ELM327).
 
 ### 2. Device Path Detection
 
 ```bash
 # Find your adapter device path
-faraday-cli --help  # Check default path
+faraday --help  # Check default path
 ls -la /dev/tty*    # List all tty devices
 
 # Common device paths:
 # USB: /dev/ttyUSB0, /dev/ttyUSB1
-# Bluetooth: /dev/rfcomm0
 # Some adapters: /dev/ttyACM0
 ```
 
