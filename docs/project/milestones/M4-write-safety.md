@@ -67,7 +67,7 @@ Make configuration writes defensible. This is the release gate for any write fea
 ## Evidence log
 
 > **Validation tracking:** on-vehicle validation status is maintained in
-> [`docs/guides/HARDWARE_VALIDATION_LOG.md`](../guides/HARDWARE_VALIDATION_LOG.md)
+> [`../../hardware/HARDWARE_VALIDATION_LOG.md`](../../hardware/HARDWARE_VALIDATION_LOG.md)
 > (the HIL memory file). Update it first, then mirror the outcome here.
 
 
@@ -77,7 +77,7 @@ Make configuration writes defensible. This is the release gate for any write fea
 | 2026-12-10 | `d2afcf728b2f` | `write_asbuilt_block` now reads the block first (skipping the write when identical), writes, reads back, and on mismatch writes the original bytes and verifies the rollback; `Error::WriteVerificationFailed` reports both the mismatch and the rollback outcome. `read_asbuilt_block` retries adapter bus errors 3 times with exponential backoff (new `Error::BusError` variant mapped from STN `BUS ERROR`/`CAN ERROR`/`FB ERROR`). Writes are rate-limited to ≥ 250 ms apart. |
 | 2026-12-10 | `d2afcf728b2f` | CLI: `asbuilt write`, `asbuilt restore`, and `profile apply` are dry-run by default and require `--commit`; `--commit` runs preconditions, saves a full-module snapshot (every catalogued block), and confirms before writing. Restore validates every block against the catalog (DID whitelist, `expected_len`, module consistency) before any vehicle traffic, with preconditions run once per module; `module_from_can_id` now matches `Module` (ABS 7E2, RCM 7E3, PSCM 7E4, PAM 733, DSM 727, HVAC 703). |
 | 2026-12-10 | `d2afcf728b2f` | Emulator: `--engine-off` (RPM 0 for KOEO), repeatable `--stored-dtc CODE` (mode 03 returns encoded codes), and `--mangle-write-readback` (corrupts the first read-back after a write once) enable refusal and rollback testing without hardware. Seven new CLI integration tests: dry-run default, engine-running refusal, low-voltage refusal, communication-DTC refusal, end-to-end rollback, restore DID whitelist, restore length check. |
-| 2026-12-10 | `d2afcf728b2f` | HIL test plan documented in `docs/guides/HARDWARE_VALIDATION.md` §4.6 (rows H1–H10 mapped to exit criteria); refusal smoke tests in §4.7. Workspace: 184 tests passing, `clippy -D warnings`, `fmt`, `doc` clean. Remaining for M4 Done: seed/key capture, H1/H2 hardware execution. |
+| 2026-12-10 | `d2afcf728b2f` | HIL test plan documented in `../../hardware/HARDWARE_VALIDATION.md` §4.6 (rows H1–H10 mapped to exit criteria); refusal smoke tests in §4.7. Workspace: 184 tests passing, `clippy -D warnings`, `fmt`, `doc` clean. Remaining for M4 Done: seed/key capture, H1/H2 hardware execution. |
 
 ## Changelog
 

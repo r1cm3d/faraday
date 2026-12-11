@@ -1,6 +1,6 @@
 # Faraday Progress Tracker
 
-This document defines how project completion is measured and records how the numbers change over time. The live summary table lives in [`README.md`](../README.md#-project-status); the evidence behind each score lives in the milestone evidence logs ([`docs/milestones/`](milestones/)); the plan to close the gaps lives in [`MILESTONES.md`](MILESTONES.md).
+This document defines how project completion is measured and records how the numbers change over time. The live summary table lives in [`../../README.md`](../../README.md#-project-status); the evidence behind each score lives in the milestone evidence logs ([`milestones/`](milestones/)); the plan to close the gaps lives in [`MILESTONES.md`](MILESTONES.md).
 
 ## Method
 

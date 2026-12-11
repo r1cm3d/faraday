@@ -233,7 +233,7 @@ Both tools require similar safety practices:
 
 ## Related Documentation
 
-- [Adapters.md](Adapters.md) - Detailed adapter compatibility information
+- [Adapters.md](../hardware/Adapters.md) - Detailed adapter compatibility information
 - [AsBuilt.md](AsBuilt.md) - As-built configuration concepts
 - [UDS.md](UDS.md) - Protocol details shared with FORScan
 

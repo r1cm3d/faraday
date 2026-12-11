@@ -261,8 +261,8 @@ Only the **active tab** is polled. Off-screen panels do not accumulate new data.
 | Topic | Document |
 |---|---|
 | Layer architecture | `docs/ARCHITECTURE.md §5-6` |
-| UDS service codes | `docs/UDS.md` |
-| DID catalog | `docs/DIDs.md` |
-| CAN module addresses | `docs/HS-CAN.md`, `docs/MS-CAN.md` |
-| As-built block schema | `docs/AsBuilt.md` |
-| Hardware validation | `docs/guides/HARDWARE_VALIDATION.md` |
+| UDS service codes | `reference/UDS.md` |
+| DID catalog | `reference/DIDs.md` |
+| CAN module addresses | `reference/HS-CAN.md`, `reference/MS-CAN.md` |
+| As-built block schema | `reference/AsBuilt.md` |
+| Hardware validation | `hardware/HARDWARE_VALIDATION.md` |

@@ -283,7 +283,7 @@ Certain data flows between HS-CAN and MS-CAN:
 ## Related Documentation
 
 - [MS-CAN.md](MS-CAN.md) - Medium-speed CAN bus (body control modules)
-- [Adapters.md](Adapters.md) - Adapters supporting HS-CAN access
+- [Adapters.md](../hardware/Adapters.md) - Adapters supporting HS-CAN access
 - [UDS.md](UDS.md) - Advanced diagnostics protocol over HS-CAN
 - [DTCs.md](DTCs.md) - Diagnostic trouble codes from HS-CAN modules
 

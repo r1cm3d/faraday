@@ -373,7 +373,7 @@ HVAC ←→ BCM: Climate status indicators
 
 - [HS-CAN.md](HS-CAN.md) - High-speed CAN bus (powertrain modules)
 - [AsBuilt.md](AsBuilt.md) - As-built configuration concepts
-- [Adapters.md](Adapters.md) - Adapters supporting MS-CAN access
+- [Adapters.md](../hardware/Adapters.md) - Adapters supporting MS-CAN access
 - [FORScan.md](FORScan.md) - FORScan MS-CAN compatibility
 
 ## References

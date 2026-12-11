@@ -69,7 +69,7 @@ The honest headline is **Done**. “Built” is useful context for how much work
 5. Partial implementations are capped at 50% unless the happy path is complete and tested.
 6. Update the review date and commit hash whenever this table changes.
 
-The remaining distance to 1.0 is tracked as the residual-risk register in [`docs/RELEASE_CRITERIA.md`](docs/RELEASE_CRITERIA.md). Score history and the full rubric are kept in [`docs/PROGRESS.md`](docs/PROGRESS.md), and the plan to close the gaps is in [`docs/MILESTONES.md`](docs/MILESTONES.md) with per-milestone evidence logs under [`docs/milestones/`](docs/milestones/).
+The remaining distance to 1.0 is tracked as the residual-risk register in [`docs/project/RELEASE_CRITERIA.md`](docs/project/RELEASE_CRITERIA.md). Score history and the full rubric are kept in [`docs/project/PROGRESS.md`](docs/project/PROGRESS.md), and the plan to close the gaps is in [`docs/project/MILESTONES.md`](docs/project/MILESTONES.md) with per-milestone evidence logs under [`docs/project/milestones/`](docs/project/milestones/).
 
 ## 🚗 Vehicle Support
 
@@ -79,7 +79,7 @@ The remaining distance to 1.0 is tracked as the residual-risk register in [`docs
 - Primary: Vgate vLinker FS USB (STN — full support incl. MS-CAN switching; auto-detected)
 - Generic ELM327-compatible adapters (HS-CAN only; auto-detected with an actionable MS-CAN refusal)
 - Linux SocketCAN interfaces (`can0`/`vcan0`, raw AF_CAN)
-- Bluetooth adapters: unsupported (documented in `docs/Adapters.md`)
+- Bluetooth adapters: unsupported (documented in `docs/hardware/Adapters.md`)
 
 **CAN Bus Architecture:**
 - **HS-CAN** (500 kbps): PCM, TCM, ABS, RCM, PSCM - pins 6/14
@@ -109,28 +109,28 @@ The project follows a strict 5-layer architecture:
 Understanding Ford vehicle diagnostics requires knowledge of various automotive protocols, bus architectures, and diagnostic concepts. The following documentation provides detailed explanations of the technical terms and concepts used throughout this project:
 
 ### Core Concepts
-- **[DTCs](docs/DTCs.md)** - Diagnostic Trouble Codes: standardized fault codes stored in vehicle modules
-- **[As-Built](docs/AsBuilt.md)** - Configuration data that defines vehicle feature behavior and settings
-- **[DIDs](docs/DIDs.md)** - Data Identifiers used to access specific data within vehicle modules
+- **[DTCs](docs/reference/DTCs.md)** - Diagnostic Trouble Codes: standardized fault codes stored in vehicle modules
+- **[As-Built](docs/reference/AsBuilt.md)** - Configuration data that defines vehicle feature behavior and settings
+- **[DIDs](docs/reference/DIDs.md)** - Data Identifiers used to access specific data within vehicle modules
 
 ### Protocols and Standards
-- **[UDS](docs/UDS.md)** - Unified Diagnostic Services (ISO 14229): advanced diagnostic protocol
-- **[FORScan](docs/FORScan.md)** - Popular Ford diagnostic software and its relationship to Faraday
+- **[UDS](docs/reference/UDS.md)** - Unified Diagnostic Services (ISO 14229): advanced diagnostic protocol
+- **[FORScan](docs/reference/FORScan.md)** - Popular Ford diagnostic software and its relationship to Faraday
 
 ### Hardware and Communication
-- **[Adapters](docs/Adapters.md)** - OBD-II adapters and their differences, compatibility requirements
+- **[Adapters](docs/hardware/Adapters.md)** - OBD-II adapters and their differences, compatibility requirements
 - **[Device Detection](docs/DeviceDetection.md)** - Guide for identifying and configuring OBD-II adapter device paths
-- **[HS-CAN](docs/HS-CAN.md)** - High-Speed CAN bus: powertrain modules (PCM, TCM, ABS, RCM, PSCM) via pins 6/14
-- **[MS-CAN](docs/MS-CAN.md)** - Medium-Speed CAN bus: body control modules (BCM, IPC, APIM, HVAC, DSM, PAM) via pins 3/11
+- **[HS-CAN](docs/reference/HS-CAN.md)** - High-Speed CAN bus: powertrain modules (PCM, TCM, ABS, RCM, PSCM) via pins 6/14
+- **[MS-CAN](docs/reference/MS-CAN.md)** - Medium-Speed CAN bus: body control modules (BCM, IPC, APIM, HVAC, DSM, PAM) via pins 3/11
 
 Each document is written specifically for the **Ford Fusion 2017 SEL** context and explains how these concepts apply to the Faraday project's implementation.
 
 ### Project Governance
 - **[CHANGELOG](CHANGELOG.md)** - Release notes per milestone
 - **[SECURITY](SECURITY.md)** - Write-safety design, known limits, and reporting
-- **[Release Criteria](docs/RELEASE_CRITERIA.md)** - 1.0 exit criteria and residual-risk register
-- **[Milestones](docs/MILESTONES.md)** - Milestone plan with per-checkpoint status detail
-- **[Progress](docs/PROGRESS.md)** - Weighted score rubric and score history
+- **[Release Criteria](docs/project/RELEASE_CRITERIA.md)** - 1.0 exit criteria and residual-risk register
+- **[Milestones](docs/project/MILESTONES.md)** - Milestone plan with per-checkpoint status detail
+- **[Progress](docs/project/PROGRESS.md)** - Weighted score rubric and score history
 
 ### Workspace Structure
 
@@ -186,7 +186,7 @@ Each write appends an entry to `~/.local/share/faraday/audit.jsonl`.
 - ✅ Interactive confirmation, `--yes` for scripts
 - ✅ Write rate limiting (≥ 250 ms between writes) and BUS ERROR backoff on reads
 - ✅ Audit logging in `~/.local/share/faraday/audit.jsonl`
-- 🟠 Not yet validated on hardware: seed/key algorithm, HIL write/rollback runs (see `docs/guides/HARDWARE_VALIDATION.md` §4.6)
+- 🟠 Not yet validated on hardware: seed/key algorithm, HIL write/rollback runs (see `docs/hardware/HARDWARE_VALIDATION.md` §4.6)
 
 **Operational Requirements:**
 Configuration writes require (enforced automatically on every `--commit` write):
@@ -234,7 +234,7 @@ Live data TUI, YAML profiles, structured logging, documentation
 - **Live data TUI:** ✅ Connects and initializes the adapter, polls every tab on per-panel intervals with backoff, surfaces errors, and all advertised fields are populated (M6)
 - **YAML profiles:** ✅ `profile apply` uses one adapter connection, guards the profile VIN against the vehicle, and is all-or-nothing with automatic snapshot rollback (M5)
 - **Structured logging:** ✅ Per-command session JSONL (`~/.local/share/faraday/sessions.jsonl`) + versioned audit log + TUI analytics JSONL
-- **Documentation:** 🟡 `AsBuilt.md` and `DIDs.md` now match the shipped CLI (M5); other pages still need a reconciliation pass
+- **Documentation:** 🟡 `docs/reference/AsBuilt.md` and `docs/reference/DIDs.md` now match the shipped CLI (M5); other pages still need a reconciliation pass
 
 ### Phase 6: Comprehensive Hidden Diagnostic TUI ✅
 
@@ -322,7 +322,7 @@ Cross-module status table:
 - **Vehicle-specific:** Currently supports only Ford Fusion 2017 SEL
 - **No firmware reprogramming:** UDS Modes 34/36 are out of scope (high risk)
 - **CLI/TUI only:** No GUI planned
-- **Experimental writes:** The seed/key algorithm is unvalidated; see [SECURITY](SECURITY.md) and the residual-risk register in [docs/RELEASE_CRITERIA.md](docs/RELEASE_CRITERIA.md) before writing anything to a vehicle
+- **Experimental writes:** The seed/key algorithm is unvalidated; see [SECURITY](SECURITY.md) and the residual-risk register in [docs/RELEASE_CRITERIA.md](docs/project/RELEASE_CRITERIA.md) before writing anything to a vehicle
 
 ## 🔧 Development
 

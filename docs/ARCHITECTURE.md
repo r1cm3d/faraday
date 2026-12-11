@@ -96,7 +96,7 @@ graph TD
 - SocketCAN / Linux kernel CAN interface (planned, not implemented)
 - Bluetooth (btleplug, planned)
 
-→ See `docs/UDS.md` for service details, `docs/SPEC.md §5` for full OBD-II command model.
+→ See `reference/UDS.md` for service details, `docs/SPEC.md §5` for full OBD-II command model.
 
 ---
 
@@ -124,13 +124,13 @@ Boundary traits:
 
 | Decision | Choice | ADR |
 |---|---|---|
-| Layer boundaries | Traits (`LinkLayer`, `IsoTpTransport`) | [ADR-001](adr/ADR-001-layered-trait-architecture.md) |
-| Generic vs boxed | Generic `CommandExecutor<T>` — zero cost | [ADR-002](adr/ADR-002-generic-over-boxed.md) |
-| Write safety | Mandatory snapshot before every write | [ADR-003](adr/ADR-003-snapshot-before-write.md) |
-| Crate separation | `faraday-asbuilt` independent of `faraday-core` | [ADR-004](adr/ADR-004-asbuilt-separate-crate.md) |
-| Test location | Inline `#[cfg(test)]`, not separate `tests/` | [ADR-005](adr/ADR-005-inline-tests.md) |
-| Async serial I/O | `tokio-serial` + `async-trait` throughout | [ADR-006](adr/ADR-006-async-serial.md) |
-| Hardware-free tests | PTY-based `faraday-emu` emulator crate | [ADR-007](adr/ADR-007-pty-emulator.md) |
+| Layer boundaries | Traits (`LinkLayer`, `IsoTpTransport`) | [ADR-001](reference/adr/ADR-001-layered-trait-architecture.md) |
+| Generic vs boxed | Generic `CommandExecutor<T>` — zero cost | [ADR-002](reference/adr/ADR-002-generic-over-boxed.md) |
+| Write safety | Mandatory snapshot before every write | [ADR-003](reference/adr/ADR-003-snapshot-before-write.md) |
+| Crate separation | `faraday-asbuilt` independent of `faraday-core` | [ADR-004](reference/adr/ADR-004-asbuilt-separate-crate.md) |
+| Test location | Inline `#[cfg(test)]`, not separate `tests/` | [ADR-005](reference/adr/ADR-005-inline-tests.md) |
+| Async serial I/O | `tokio-serial` + `async-trait` throughout | [ADR-006](reference/adr/ADR-006-async-serial.md) |
+| Hardware-free tests | PTY-based `faraday-emu` emulator crate | [ADR-007](reference/adr/ADR-007-pty-emulator.md) |
 
 ### CAN Bus Strategy
 
@@ -139,7 +139,7 @@ at the AT-command level (`STCP 24` for HS-CAN, `STCP 25` for MS-CAN). The `Modul
 in `faraday-core::types` encodes which bus each ECU lives on; the transport layer performs
 the switch automatically when `set_can_bus()` is called.
 
-→ See `docs/HS-CAN.md` and `docs/MS-CAN.md` for full module address tables.
+→ See `reference/HS-CAN.md` and `reference/MS-CAN.md` for full module address tables.
 
 ---
 
@@ -351,7 +351,7 @@ sequenceDiagram
     UI->>EP: render(f, panel_area)
 ```
 
-→ See `docs/DATA_FLOW.md` for byte-level detail on each flow.
+→ See `DATA_FLOW.md` for byte-level detail on each flow.
 
 ---
 
@@ -428,7 +428,7 @@ graph TD
 |---|---|---|
 | `async-trait` | `LinkLayer`, `IsoTpTransport` | Required for async methods in traits |
 | `tokio::time::timeout` | `IsoTp::receive()` | Per-frame timeout (default 1000 ms) |
-| `tokio::time::sleep(10ms)` | `VLinkerFs::receive_frame()` | Polling sleep — not fully async; see [ADR-006](adr/ADR-006-async-serial.md) |
+| `tokio::time::sleep(10ms)` | `VLinkerFs::receive_frame()` | Polling sleep — not fully async; see [ADR-006](reference/adr/ADR-006-async-serial.md) |
 | `JoinHandle<()>` | `Uds::tester_present_task` | *Removed in M3* — replaced by `SessionManager` keepalive invoked between operations |
 | `Arc<Mutex<T>>` | Test mocks only | Never in production code |
 
@@ -457,13 +457,13 @@ graph TD
 
 | ADR | Title | Status |
 |---|---|---|
-| [ADR-001](adr/ADR-001-layered-trait-architecture.md) | Layered trait architecture (`LinkLayer` + `IsoTpTransport`) | Accepted |
-| [ADR-002](adr/ADR-002-generic-over-boxed.md) | Generic `CommandExecutor<T>` over boxed trait objects | Accepted |
-| [ADR-003](adr/ADR-003-snapshot-before-write.md) | Mandatory snapshot before every write operation | Accepted |
-| [ADR-004](adr/ADR-004-asbuilt-separate-crate.md) | `faraday-asbuilt` as independent data library | Accepted |
-| [ADR-005](adr/ADR-005-inline-tests.md) | Inline `#[cfg(test)]` modules over separate `tests/` directory | Accepted |
-| [ADR-006](adr/ADR-006-async-serial.md) | Async serial I/O with `tokio-serial` + `async-trait` | Accepted |
-| [ADR-007](adr/ADR-007-pty-emulator.md) | PTY-based `faraday-emu` for hardware-free integration testing | Accepted |
+| [ADR-001](reference/adr/ADR-001-layered-trait-architecture.md) | Layered trait architecture (`LinkLayer` + `IsoTpTransport`) | Accepted |
+| [ADR-002](reference/adr/ADR-002-generic-over-boxed.md) | Generic `CommandExecutor<T>` over boxed trait objects | Accepted |
+| [ADR-003](reference/adr/ADR-003-snapshot-before-write.md) | Mandatory snapshot before every write operation | Accepted |
+| [ADR-004](reference/adr/ADR-004-asbuilt-separate-crate.md) | `faraday-asbuilt` as independent data library | Accepted |
+| [ADR-005](reference/adr/ADR-005-inline-tests.md) | Inline `#[cfg(test)]` modules over separate `tests/` directory | Accepted |
+| [ADR-006](reference/adr/ADR-006-async-serial.md) | Async serial I/O with `tokio-serial` + `async-trait` | Accepted |
+| [ADR-007](reference/adr/ADR-007-pty-emulator.md) | PTY-based `faraday-emu` for hardware-free integration testing | Accepted |
 
 ---
 
@@ -488,13 +488,13 @@ graph TD
 
 | ID | Risk | Severity | Mitigation |
 |---|---|---|---|
-| R1 | Seed→key XOR `0xB3CA_4057` not validated against real ECU | HIGH | Manual validation guide in `docs/guides/HARDWARE_VALIDATION.md`; writes guarded by dry-run default |
+| R1 | Seed→key XOR `0xB3CA_4057` not validated against real ECU | HIGH | Manual validation guide in `hardware/HARDWARE_VALIDATION.md`; writes guarded by dry-run default |
 | R2 | CI workflow not yet observed on the remote | LOW | First push triggers `.github/workflows/ci.yml`; every step was reproduced locally from `cargo clean` |
 | R3 | `faraday-cli` has no unit tests | LOW | Emulator-driven integration tests cover all top-level commands; unit tests cover core and asbuilt |
-| R4 | `faraday-tui` uses concrete `VLinkerFs` (no trait object) | LOW | Cannot mock adapter in TUI without refactor to `Box<dyn LinkLayer>`; see [ADR-002](adr/ADR-002-generic-over-boxed.md) |
+| R4 | `faraday-tui` uses concrete `VLinkerFs` (no trait object) | LOW | Cannot mock adapter in TUI without refactor to `Box<dyn LinkLayer>`; see [ADR-002](reference/adr/ADR-002-generic-over-boxed.md) |
 | R5 | `nom` listed as workspace dependency but unused in current sources | LOW | Dead dependency — safe to remove from `faraday-core/Cargo.toml` |
 | R6 | `faraday-tui` does not depend on `faraday-asbuilt` | LOW | As-built display/configuration impossible in TUI without adding the dependency |
-| R7 | `tokio::time::sleep(10ms)` polling in `VLinkerFs::receive_frame()` | LOW | Not truly async; burns CPU when waiting; see [ADR-006](adr/ADR-006-async-serial.md) |
+| R7 | `tokio::time::sleep(10ms)` polling in `VLinkerFs::receive_frame()` | LOW | Not truly async; burns CPU when waiting; see [ADR-006](reference/adr/ADR-006-async-serial.md) |
 | R8 | ~~TesterPresent background task is a no-op stub~~ Closed in M3 (`8c52120ea47f`) | LOW | `SessionManager` sends TesterPresent every 2 s and re-enters the session after S3; keepalive is operation-driven, verified by `tests/session_keepalive.rs` |
 
 ---
@@ -520,6 +520,6 @@ graph TD
 | **Snapshot** | JSON dump of an ECU's as-built block taken immediately before a write, used for rollback |
 | **UDS** | Unified Diagnostic Services — ISO 14229 ECU communication protocol |
 
-→ Protocol detail: `docs/UDS.md`, `docs/DTCs.md`, `docs/DIDs.md`, `docs/AsBuilt.md`
-→ Hardware detail: `docs/HS-CAN.md`, `docs/MS-CAN.md`, `docs/Adapters.md`
-→ Full technical specification: `docs/SPEC.md`
+→ Protocol detail: `reference/UDS.md`, `reference/DTCs.md`, `reference/DIDs.md`, `reference/AsBuilt.md`
+→ Hardware detail: `reference/HS-CAN.md`, `reference/MS-CAN.md`, `hardware/Adapters.md`
+→ Full technical specification: `SPEC.md`

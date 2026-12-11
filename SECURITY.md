@@ -44,7 +44,7 @@ All write attempts (success, failure, rollback, dry-run) are appended to
 
 - **The seed→key algorithm is a placeholder** and has never been validated
   against a real ECU. Until a real pair is captured (see
-  `docs/guides/HARDWARE_VALIDATION.md` §4.3), real writes must be considered
+  `docs/hardware/HARDWARE_VALIDATION.md` §4.3), real writes must be considered
   experimental regardless of the safety gates.
 - **Catalog data is community-derived.** Bit positions may be wrong even
   though the encoder is correct; a "correct" write of wrong data is still a

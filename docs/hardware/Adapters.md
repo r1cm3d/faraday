@@ -1,7 +1,7 @@
 # OBD-II Adapters for Ford Diagnostics
 
 > **Validation state:** see
-> [HARDWARE_VALIDATION_LOG.md](guides/HARDWARE_VALIDATION_LOG.md) for what has
+> [HARDWARE_VALIDATION_LOG.md](HARDWARE_VALIDATION_LOG.md) for what has
 > been validated on real hardware and what is still pending.
 
 OBD-II adapters serve as the interface between diagnostic software and vehicle CAN buses. For Ford vehicles like the 2017 Fusion, the adapter must support both HS-CAN and MS-CAN protocols with automatic switching capabilities. This document covers adapter compatibility, differences, and selection criteria for use with Faraday.
@@ -315,9 +315,9 @@ SocketCAN interface
 
 ## Related Documentation
 
-- [HS-CAN.md](HS-CAN.md) - High-speed CAN bus details
-- [MS-CAN.md](MS-CAN.md) - Medium-speed CAN bus details
-- [FORScan.md](FORScan.md) - FORScan adapter compatibility
+- [HS-CAN.md](../reference/HS-CAN.md) - High-speed CAN bus details
+- [MS-CAN.md](../reference/MS-CAN.md) - Medium-speed CAN bus details
+- [FORScan.md](../reference/FORScan.md) - FORScan adapter compatibility
 
 ## References
 

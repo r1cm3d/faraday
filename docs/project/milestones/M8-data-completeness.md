@@ -58,7 +58,7 @@ Replace placeholder data with validated data. The catalogs' bit positions are un
 ## Evidence log
 
 > **Validation tracking:** on-vehicle validation status is maintained in
-> [`docs/guides/HARDWARE_VALIDATION_LOG.md`](../guides/HARDWARE_VALIDATION_LOG.md)
+> [`../../hardware/HARDWARE_VALIDATION_LOG.md`](../../hardware/HARDWARE_VALIDATION_LOG.md)
 > (the HIL memory file). Update it first, then mirror the outcome here.
 
 

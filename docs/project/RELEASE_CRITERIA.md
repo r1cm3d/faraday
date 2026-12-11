@@ -23,7 +23,7 @@ of the following hold:
 5. ⬜ Real seed/key pair captured; the placeholder XOR algorithm replaced and
    proven with a known-answer test (M4 §4.3).
 6. ⬜ HIL rows H1–H10 executed and recorded
-   (`docs/guides/HARDWARE_VALIDATION.md` §4.6) — successful write reads back
+   (`../hardware/HARDWARE_VALIDATION.md` §4.6) — successful write reads back
    identical; induced mismatch rolls back cleanly.
 7. ⬜ Catalog bit positions validated against real per-module dumps, with a
    committed validation record per module (date, VIN, firmware, source) —
@@ -40,13 +40,13 @@ of the following hold:
 | R3 | Real-adapter timing unvalidated (STN switching, ELM327 FC behavior) | MEDIUM | Emulator covers protocol semantics; HIL rows cover timing |
 | R4 | DTC catalog is a common-code subset, not full J2012-DA | LOW | Unknown codes keep a documented generic description |
 | R5 | Bluetooth transports unsupported | LOW | Documented; USB/serial and SocketCAN are the supported paths |
-| R6 | Emulator is Unix-only (PTY) | LOW | Documented platform matrix in `docs/Adapters.md`; Windows out of scope |
+| R6 | Emulator is Unix-only (PTY) | LOW | Documented platform matrix in `../hardware/Adapters.md`; Windows out of scope |
 | R7 | Mode 08 (control operation) implemented in the core without CLI exposure | LOW | Deliberate: actuating vehicle hardware stays out of the CLI until a safe use case is validated |
 
 ## Validation Tracking
 
 Every hardware criterion above maps to a runbook in
-[`docs/guides/HARDWARE_VALIDATION_LOG.md`](guides/HARDWARE_VALIDATION_LOG.md)
+[`../hardware/HARDWARE_VALIDATION_LOG.md`](../hardware/HARDWARE_VALIDATION_LOG.md)
 (the HIL memory file), which holds the live pass/fail status per validation.
 Update the log during each garage session; this document is re-evaluated
 against it before any release decision.
@@ -56,4 +56,4 @@ against it before any release decision.
 - Version: `0.1.0` (workspace), bumped to `1.0.0` when criteria 5–9 pass.
 - Artifacts: `cargo build --release --bins` produces `faraday` and
   `faraday-emu` in `target/release/`; the `make release` target wraps this.
-- Changelog: `CHANGELOG.md` (Keep a Changelog format).
+- Changelog: `../../CHANGELOG.md` (Keep a Changelog format).

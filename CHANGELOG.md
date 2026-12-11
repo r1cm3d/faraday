@@ -91,5 +91,5 @@ delivered them.
 
 ### Unresolved (requires vehicle hardware)
 - Ford seed→key algorithm validation (current implementation is a placeholder).
-- HIL regression rows H1–H10 (`docs/guides/HARDWARE_VALIDATION.md` §4.6).
+- HIL regression rows H1–H10 (`docs/hardware/HARDWARE_VALIDATION.md` §4.6).
 - As-built catalog bit positions and checksum validation against real dumps.

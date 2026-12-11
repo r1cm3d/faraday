@@ -129,10 +129,10 @@ Configuration writes should only occur with:
 The original phase-based roadmap has been superseded by the milestone plan.
 Do not track implementation state here.
 
-- **Status:** [`docs/MILESTONES.md`](docs/MILESTONES.md) — per-milestone status table (single source of truth)
-- **Evidence:** [`docs/milestones/`](docs/milestones/) — one evidence log per milestone
-- **What remains:** [`docs/RELEASE_CRITERIA.md`](docs/RELEASE_CRITERIA.md) — 1.0 exit criteria and residual risks
-- **Hardware validation:** [`docs/guides/HARDWARE_VALIDATION_LOG.md`](docs/guides/HARDWARE_VALIDATION_LOG.md) — live pass/fail status board
+- **Status:** [`docs/project/MILESTONES.md`](docs/project/MILESTONES.md) — per-milestone status table (single source of truth)
+- **Evidence:** [`docs/project/milestones/`](docs/project/milestones/) — one evidence log per milestone
+- **What remains:** [`docs/project/RELEASE_CRITERIA.md`](docs/project/RELEASE_CRITERIA.md) — 1.0 exit criteria and residual risks
+- **Hardware validation:** [`docs/hardware/HARDWARE_VALIDATION_LOG.md`](docs/hardware/HARDWARE_VALIDATION_LOG.md) — live pass/fail status board
 
 Current state: M1-M9 software scope complete (247 tests, CI green). Everything
 still open is on-vehicle validation: seed/key capture, HIL rows H1-H10, and

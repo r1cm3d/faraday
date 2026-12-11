@@ -51,7 +51,7 @@ sudo usermod -a -G dialout $USER
 #### Bluetooth Adapters (not supported)
 
 Faraday does not support Bluetooth adapters — see
-[Adapters.md](../Adapters.md) for the compatibility matrix and the reasons.
+[Adapters.md](Adapters.md) for the compatibility matrix and the reasons.
 Use a USB adapter (vLinker FS or a generic ELM327).
 
 ### 2. Device Path Detection
@@ -490,7 +490,7 @@ faraday asbuilt write --module pcm --feature any_feature --value 1 2>&1 | grep b
 ### 4.6 M4 Write-Safety HIL Test Plan
 
 Formal acceptance tests for the M4 milestone. Each row maps to an exit
-criterion in `docs/milestones/M4-write-safety.md`. Record the date, VIN, and
+criterion in `../project/milestones/M4-write-safety.md`. Record the date, VIN, and
 adapter firmware for every executed row in the evidence log.
 
 | # | Test | Setup | Expected result |

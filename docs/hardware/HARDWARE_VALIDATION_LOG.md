@@ -7,7 +7,7 @@
 This file is the **single source of truth for on-vehicle validation state**.
 It is structured so Claude can read it after every garage session, tick off
 completed validations, propagate the results into the milestone evidence logs
-(`docs/milestones/`), the score history (`docs/PROGRESS.md`), and — when the
+(`docs/project/milestones/`), the score history (`../project/PROGRESS.md`), and — when the
 seed/key capture succeeds — implement the real algorithm.
 
 **How to use it:**
@@ -17,14 +17,14 @@ seed/key capture succeeds — implement the real algorithm.
    fill fields, imperfect notes are fine.
 2. Claude then: ticks the step checkboxes, sets the **Status Board** entry
    (`PASS` / `FAIL` / `ATTEMPTED`), copies evidence into the owning
-   milestone's evidence log, re-scores `PROGRESS.md`, and — for M4-S1 —
+   milestone's evidence log, re-scores `../project/PROGRESS.md`, and — for M4-S1 —
    implements the real seed→key algorithm with a known-answer test.
 3. Status values: `PENDING` → `ATTEMPTED` (notes) → `PASS` / `FAIL`.
    A `FAIL` stays visible with its analysis; nothing is deleted.
 
 **Rules that apply to every session:**
 
-- Run the emulator rehearsal first (`docs/guides/HARDWARE_VALIDATION.md`
+- Run the emulator rehearsal first (`HARDWARE_VALIDATION.md`
   §Phase 3 Track A) — every command below must already work against
   `faraday-emu` before touching the car.
 - KOEO only (engine off), battery ≥ 12.4 V, no communication DTCs, parking
@@ -573,7 +573,7 @@ recorded.
 - [ ] 3. `faraday read-did --module <m> F194 --output raw` — software part
       number.
 - [ ] 4. `faraday ecu-info --module <m>` — full identification.
-- [ ] 5. Probe the block DIDs documented in `docs/DIDs.md` for the module;
+- [ ] 5. Probe the block DIDs documented in `../reference/DIDs.md` for the module;
       save every raw read into `./hil/<date>/<m>-discovery.txt`.
 - [ ] 6. Note which DIDs answered and which returned NRC `0x11`.
 

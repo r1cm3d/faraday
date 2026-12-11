@@ -1,6 +1,6 @@
 # Faraday Milestones
 
-This document is the index for the milestone plan. Each milestone has its own versioned checklist under `docs/milestones/`, with scope, exit criteria, an evidence log, and a changelog. Progress is tracked in git and in [`PROGRESS.md`](PROGRESS.md), not in an external issue tracker.
+This document is the index for the milestone plan. Each milestone has its own versioned checklist under `milestones/`, with scope, exit criteria, an evidence log, and a changelog. Progress is tracked in git and in [`PROGRESS.md`](PROGRESS.md), not in an external issue tracker.
 
 Milestones are orthogonal to the historical Phase 1–6 numbering: they are defined by **exit criteria and evidence**, not by feature area.
 
@@ -32,7 +32,7 @@ Critical path: **M1 → M2 → M3 → M4**. Hardware access for M4 and M8 is the
 ## Hardware validation tracking
 
 All on-vehicle validation work is tracked in
-[`docs/guides/HARDWARE_VALIDATION_LOG.md`](guides/HARDWARE_VALIDATION_LOG.md) —
+[`../hardware/HARDWARE_VALIDATION_LOG.md`](../hardware/HARDWARE_VALIDATION_LOG.md) —
 the HIL memory file. It contains the per-milestone runbooks (steps, commands,
 expected results) and the status board that must be updated after every garage
 session before any milestone evidence is touched.
@@ -49,9 +49,9 @@ Checklist-based progress per milestone (ticked scope + exit-criteria items over 
 | [M4](milestones/M4-write-safety.md) | Write safety and security access | Preconditions enforced (KOEO, ≥ 12.4 V, no communication DTCs, fail-closed); read-back verification with automatic rollback; dry-run default + `--commit`; full-module snapshots; restore DID whitelist, length checks, fixed module mapping; write rate limiting, BUS ERROR backoff; emulator refusal/rollback knobs; HIL test plan H1–H10 | Real seed/key capture and implementation, hardware validation of access level/key length, HIL rows H1–H2 (successful write reads back identical; induced mismatch rolls back cleanly) | **68%** (In progress — all remaining items need hardware) |
 | [M5](milestones/M5-cli-profiles.md) | CLI completeness and profiles | `ecu-info`, `asbuilt list`, `asbuilt diff`; `--output text/json/raw` on all data commands (stable, tested formats); HVAC in `ModuleArg`; PSCM/DSM in `Module::all()` (M3); profile apply rewritten: single adapter connection, VIN guard, atomic all-or-nothing apply with snapshot rollback, per-feature reporting; audit schema v2; AsBuilt/DIDs docs corrected | Nothing — complete | **100%** (Done) |
 | [M6](milestones/M6-tui-correctness.md) | TUI correctness | Adapter `connect()` + HS-CAN init before polling; all panels poll on their own intervals with per-panel backoff and error propagation; every advertised field has a data source (MAF, line pressure, solenoids, lighting circuits, blower, camera status, detection confidence, BT device count, module voltage, software versions); `?` help overlay; `e` JSONL export; analytics persistence; status-bar update rate + data-point count; unit tests incl. render smoke tests and an emulator-kill integration test | Nothing — complete | **100%** (Done) |
-| [M7](milestones/M7-adapter-platform.md) | Adapter and platform breadth | STI/ATI probing with auto-detection wired into the CLI; generic ELM327 link (HS-CAN only, actionable MS-CAN refusal); STN optional-command fallback; SocketCAN link via raw libc sockets with vcan loopback test; Bluetooth documented unsupported; platform matrix in `docs/Adapters.md` | Nothing — code complete; real STN/ELM327 hardware validation deferred to M8/M9 HIL | **100%** (Done — HIL rows open) |
+| [M7](milestones/M7-adapter-platform.md) | Adapter and platform breadth | STI/ATI probing with auto-detection wired into the CLI; generic ELM327 link (HS-CAN only, actionable MS-CAN refusal); STN optional-command fallback; SocketCAN link via raw libc sockets with vcan loopback test; Bluetooth documented unsupported; platform matrix in `../hardware/Adapters.md` | Nothing — code complete; real STN/ELM327 hardware validation deferred to M8/M9 HIL | **100%** (Done — HIL rows open) |
 | [M8](milestones/M8-data-completeness.md) | Data completeness and validation | DTC description catalog (~200 SAE J2012 codes) wired into `read-dtc` output; J1979 modes 02 (freeze frame), 05 (O2 monitoring), 06 (monitoring test results), 08 (control operation, core-only by design), 09 CalID/CVN implemented and emulator-tested; M2 property tests already round-trip every catalog feature | Hardware-validated bit positions for all cataloged blocks; 7 new module catalogs with per-module validation records | **47%** (In progress — catalogs need hardware) |
-| [M9](milestones/M9-release-readiness.md) | Release readiness | Doc reconciliation complete across README/SPEC/AsBuilt/DIDs/GAP_ANALYSIS/HS-CAN/MS-CAN/UDS/Adapters; `CHANGELOG.md`, `SECURITY.md`, `docs/RELEASE_CRITERIA.md` (1.0 criteria + residual risks), `Makefile` with release targets, `scripts/install-verify.sh` (clean-target build + run check, fixed missing `--version`); final score review recorded | Full HIL regression on the target vehicle; `PROGRESS.md` ≥90% done gate (blocked by hardware criteria 5–9) | **92%** (In progress — HIL execution remains) |
+| [M9](milestones/M9-release-readiness.md) | Release readiness | Doc reconciliation complete across README/SPEC/AsBuilt/DIDs/GAP_ANALYSIS/HS-CAN/MS-CAN/UDS/Adapters; `../../CHANGELOG.md`, `../../SECURITY.md`, `RELEASE_CRITERIA.md` (1.0 criteria + residual risks), `Makefile` with release targets, `scripts/install-verify.sh` (clean-target build + run check, fixed missing `--version`); final score review recorded | Full HIL regression on the target vehicle; `PROGRESS.md` ≥90% done gate (blocked by hardware criteria 5–9) | **92%** (In progress — HIL execution remains) |
 
 
 ## Rules

@@ -32,7 +32,7 @@ Stop being single-adapter software. Only `VLinkerFs` is implemented; the README 
 
 ### Docs
 
-- [x] `docs/Adapters.md` matches the implemented matrix
+- [x] `../../hardware/Adapters.md` matches the implemented matrix
 
 ## Exit criteria
 
@@ -49,7 +49,7 @@ Stop being single-adapter software. Only `VLinkerFs` is implemented; the README 
 ## Evidence log
 
 > **Validation tracking:** on-vehicle validation status is maintained in
-> [`docs/guides/HARDWARE_VALIDATION_LOG.md`](../guides/HARDWARE_VALIDATION_LOG.md)
+> [`../../hardware/HARDWARE_VALIDATION_LOG.md`](../../hardware/HARDWARE_VALIDATION_LOG.md)
 > (the HIL memory file). Update it first, then mirror the outcome here.
 
 
@@ -60,7 +60,7 @@ Stop being single-adapter software. Only `VLinkerFs` is implemented; the README 
 | 2026-12-10 | `59837bd4a6d3` | Generic ELM327 link: original command set only (ATZ/ATE0/ATL0/ATS0/ATH1/ATSP6), frames via ATSH + payload hex, responses captured as ID+length+data lines. `set_can_bus(MsCan)` returns "MS-CAN switching requires an STN-based adapter…". Integration tests: HS-CAN DID read over ELM327 (`read-did --module pcm F190`) and the MS-CAN refusal for BCM reads. |
 | 2026-12-10 | `59837bd4a6d3` | Emulator support: full ELM command set, bare hex payload lines (ATSH + frame), response frames returned inline as ID+length+data lines, `--elm-only` (STN commands answer `?`, identity presents as ELM327) and `--identity` (identification override for the unsupported-adapter test). |
 | 2026-12-10 | `59837bd4a6d3` | SocketCAN: raw AF_CAN sockets via libc with no new runtime dependencies; missing interfaces fail with the exact `ip link add` remedy; loopback integration test creates `vcan0` when permitted (the CI workflow now does `sudo modprobe vcan && sudo ip link add dev vcan0 type vcan`) and skips otherwise. STN graceful fallback: optional STN init commands answering `?` are logged and skipped. |
-| 2026-12-10 | `59837bd4a6d3` | Bluetooth documented as unsupported (cannot be validated without a Bluetooth adapter; btleplug transport deferred). Platform support recorded in `docs/Adapters.md`: emulator is Unix-only (PTY), SocketCAN is Linux-only, serial links are cross-platform, Windows unsupported. Workspace 224 tests; `clippy -D warnings`, `fmt`, `doc` clean. |
+| 2026-12-10 | `59837bd4a6d3` | Bluetooth documented as unsupported (cannot be validated without a Bluetooth adapter; btleplug transport deferred). Platform support recorded in `../../hardware/Adapters.md`: emulator is Unix-only (PTY), SocketCAN is Linux-only, serial links are cross-platform, Windows unsupported. Workspace 224 tests; `clippy -D warnings`, `fmt`, `doc` clean. |
 
 ## Changelog
 
