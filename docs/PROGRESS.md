@@ -1,6 +1,6 @@
 # Faraday Progress Tracker
 
-This document defines how project completion is measured and records how the numbers change over time. The live summary table lives in [`README.md`](../README.md#-project-status); the evidence behind each score lives in [`GAP_ANALYSIS.md`](GAP_ANALYSIS.md); the plan to close the gaps lives in [`MILESTONES.md`](MILESTONES.md).
+This document defines how project completion is measured and records how the numbers change over time. The live summary table lives in [`README.md`](../README.md#-project-status); the evidence behind each score lives in the milestone evidence logs ([`docs/milestones/`](milestones/)); the plan to close the gaps lives in [`MILESTONES.md`](MILESTONES.md).
 
 ## Method
 
@@ -74,4 +74,4 @@ Weights are fixed and sum to 100%. They reflect risk and importance, not effort.
 4. Never move a write-path item to 100% without real-vehicle validation and rollback proof.
 5. Cap partial implementations at 50% unless the happy path is complete and tested.
 6. When a score changes, add a row to the history table and update the README summary.
-7. Keep `GAP_ANALYSIS.md` as the evidence source; this document only tracks scores.
+7. Score evidence lives in the milestone evidence logs and `RELEASE_CRITERIA.md`; this document only tracks scores.

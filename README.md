@@ -69,7 +69,7 @@ The honest headline is **Done**. “Built” is useful context for how much work
 5. Partial implementations are capped at 50% unless the happy path is complete and tested.
 6. Update the review date and commit hash whenever this table changes.
 
-Detailed findings behind each score live in [`docs/GAP_ANALYSIS.md`](docs/GAP_ANALYSIS.md). Score history and the full rubric are kept in [`docs/PROGRESS.md`](docs/PROGRESS.md), and the plan to close the gaps is in [`docs/MILESTONES.md`](docs/MILESTONES.md).
+The remaining distance to 1.0 is tracked as the residual-risk register in [`docs/RELEASE_CRITERIA.md`](docs/RELEASE_CRITERIA.md). Score history and the full rubric are kept in [`docs/PROGRESS.md`](docs/PROGRESS.md), and the plan to close the gaps is in [`docs/MILESTONES.md`](docs/MILESTONES.md) with per-milestone evidence logs under [`docs/milestones/`](docs/milestones/).
 
 ## 🚗 Vehicle Support
 
@@ -131,7 +131,6 @@ Each document is written specifically for the **Ford Fusion 2017 SEL** context a
 - **[Release Criteria](docs/RELEASE_CRITERIA.md)** - 1.0 exit criteria and residual-risk register
 - **[Milestones](docs/MILESTONES.md)** - Milestone plan with per-checkpoint status detail
 - **[Progress](docs/PROGRESS.md)** - Weighted score rubric and score history
-- **[Gap Analysis](docs/GAP_ANALYSIS.md)** - Current honest distance to the advertised claims
 
 ### Workspace Structure
 
