@@ -58,4 +58,8 @@ emu:
 	$(CARGO) build -p faraday-emu
 	./target/debug/faraday-emu --link $(ADAPTER)
 
-.PHONY: help deps build build/release test lint fmt/check fmt doc release release/verify emu
+## Clean build artifacts
+clean:
+	$(CARGO) clean
+
+.PHONY: help deps build build/release test lint fmt/check fmt doc release release/verify emu clean

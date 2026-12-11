@@ -2,6 +2,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
+[![CI](https://github.com/r1cm3d/faraday/actions/workflows/ci.yml/badge.svg)](https://github.com/r1cm3d/faraday/actions/workflows/ci.yml)
 
 A Rust CLI tool for communicating with the Ford Fusion 2017 SEL via OBD-II. It performs diagnostics and configuration through FORScan-compatible adapters using CAN bus protocols (HS-CAN + MS-CAN).
 
@@ -17,7 +18,7 @@ Named in tribute to Michael Faraday, whose work on electromagnetism underpins al
 
 ## 📊 Project Status
 
-**Last reviewed:** 2026-12-04
+**Last reviewed:** 2026-12-10
 **Method:** weighted, acceptance-criteria completion — not lines of code.
 
 Two numbers are tracked:
@@ -44,12 +45,12 @@ The honest headline is **Done**. “Built” is useful context for how much work
 
 ### Summary
 
-- **71% built** — the implementation surface exists.
-- **48% done / validated** — meets acceptance criteria with evidence.
-- **~23 percentage points** are built but not yet trustworthy.
-- **~29 percentage points** are missing or only partially implemented.
+- **90% built** — the implementation surface exists.
+- **74% done / validated** — meets acceptance criteria with evidence.
+- **~16 percentage points** are built but not yet trustworthy (hardware-unvalidated data paths).
+- **~26 percentage points** are missing or partial (hardware validation, catalog data).
 
-> The project is approximately **71% built** and **48% validated**. The read-only path is usable; the write path is still experimental and not safe for production use.
+> All M1–M9 software scope is complete and CI-green. What separates the project from 1.0 is vehicle time: seed/key capture, HIL write validation, and catalog validation — tracked in the [validation log](docs/hardware/HARDWARE_VALIDATION_LOG.md). The read-only path is usable; the write path is still experimental and not safe for production use.
 
 ### Status legend
 
@@ -200,7 +201,7 @@ Each write appends an entry to `~/.local/share/faraday/audit.jsonl`.
 - ✅ Interactive confirmation, `--yes` for scripts
 - ✅ Write rate limiting (≥ 250 ms between writes) and BUS ERROR backoff on reads
 - ✅ Audit logging in `~/.local/share/faraday/audit.jsonl`
-- 🟠 Not yet validated on hardware: seed/key algorithm, HIL write/rollback runs (see `docs/hardware/HARDWARE_VALIDATION.md` §4.6)
+- 🟠 Not yet validated on hardware: seed/key algorithm, HIL write/rollback runs (runbooks in `docs/hardware/HARDWARE_VALIDATION_LOG.md`)
 
 **Operational Requirements:**
 Configuration writes require (enforced automatically on every `--commit` write):
@@ -208,135 +209,53 @@ Configuration writes require (enforced automatically on every `--commit` write):
 - Battery voltage ≥ 12.4V
 - No active communication DTCs
 
-🟠 These preconditions are documented but **not enforced by the CLI yet**. Until they are, treat writes as experimental.
+🟠 The seed/key algorithm is an unvalidated placeholder, so real writes stop at security access (NRC `0x35`) until the M4-S1 capture lands. Treat writes as experimental.
 
-## 🗺️ Development Roadmap
+## 🗺️ Project Status by Milestone
 
-### Phase 1: Read-only HS-CAN (standard OBD-II) 🟡
-CLI commands: `read-dtc`, `clear-dtc`, `live <pids>`, `vin`, `freeze-frame`, `obd-monitoring`, `cal-info`
-- **Status:** Working core, catalog data pending
-- **Done:** `read-dtc` (with SAE J2012 descriptions), `clear-dtc`, `live`, `vin`, freeze frame, OBD monitoring, CalID/CVN against the emulator; physical addressing per module, CAN-bus init on every command, unknown-PID rejection, multi-ECU frame filtering (M3); modes 02/05/06/08 in the core (M8)
-- **Missing:** hardware-validated response data, DTC catalog completeness beyond the common codes
+The original phase-based roadmap was superseded by the milestone plan — see
+[MILESTONES.md](docs/project/MILESTONES.md) for the full per-checkpoint detail
+and each milestone's evidence log under [`docs/project/milestones/`](docs/project/milestones/).
 
-### Phase 2: UDS basics, full ISO-TP ✅
-CLI commands: `read-did --module <module> <did>`, `session --module <module> extended`
-- **Status:** Implemented and emulator-tested (M3)
-- **Done:** `0x10`, `0x22`, `0x27`, `0x2E`, `0x3E` with sub-function echo validation; TesterPresent keepalive and S3 session teardown via `SessionManager`; `0x78` retry with bounded attempts and backoff; ISO-TP TX flow control (CTS/WAIT/overflow, BS/STmin), configurable padding, extended addressing, 1–4095-byte property tests; CAN-bus selection on every UDS/J1979 command
-- **Missing:** `0x19` ReadDTCInformation (M8), hardware validation of timings
+| ID | Milestone | Status | Remaining |
+|---|---|---|---|
+| M1 | Verification harness (emulator, fixtures, CI) | ✅ 100% | — |
+| M2 | As-built model correctness | ✅ 100% | — |
+| M3 | Protocol/transport hardening | ✅ 100% | — |
+| M4 | Write safety & security access | 🟡 68% | Real seed/key capture; HIL rows H1–H2 |
+| M5 | CLI completeness & profiles | ✅ 100% | — |
+| M6 | TUI correctness | ✅ 100% | — |
+| M7 | Adapter & platform breadth | ✅ 100% | Real STN/ELM327 validation (HIL rows open) |
+| M8 | Data completeness | 🟡 47% | Catalog capture, FORScan cross-validation, checksum confirmation |
+| M9 | Release readiness | 🟡 92% | Full HIL regression on the target vehicle |
 
-### Phase 3: MS-CAN + as-built reads 🟡
-CLI commands: `asbuilt dump`, `asbuilt show`, `asbuilt list`, `asbuilt diff`, `ecu-info`
-- **Status:** Structure and reads work; catalog is placeholder data
-- **Core library:** 🟡 `faraday-asbuilt` decodes 3 modules with small placeholder catalogs
-- **CLI commands:** ✅ `asbuilt dump/show/list/diff` and `ecu-info` implemented with `--output text/json/raw` (M5)
-- **MS-CAN support:** ✅ Every UDS and J1979 command path selects the module's bus (M3)
-- **Missing:** Hardware-validated DIDs and bit positions, APIM/HVAC/DSM/ABS/RCM/PAM/PSCM catalogs, checksum algorithm confirmation
+### The nine-tab diagnostic TUI
 
-### Phase 4: Security Access + Write 🟡
-CLI commands: `asbuilt write`, `asbuilt snapshot`, `asbuilt restore`
-- **Protocol support:** 🟡 UDS `0x27` (SecurityAccess) + `0x2E` (WriteDataByIdentifier) request paths exist
-- **Seed→key algorithm:** 🟠 XOR placeholder — **not validated on hardware**
-- **Feature-level writes:** 🟡 CLI works; multi-bit fields encode and decode correctly (M2), but the catalog values themselves are placeholders
-- **Snapshots:** ✅ Full-module snapshot (every catalogued block) captured before every committed write
-- **Rollback:** 🟡 Read-back verification with automatic rollback is implemented and emulator-tested; restore validates snapshot DIDs and lengths against the catalog
-- **Dry-run:** ✅ Dry run is the default; real writes require `--commit`
-- **Audit logging:** ✅ `~/.local/share/faraday/audit.jsonl` (JSONL, one entry per operation)
-- **Safety guards:** ✅ Programming DID block, confirmation, KOEO/voltage/DTC preconditions, write rate limiting, BUS ERROR backoff
+`faraday-tui` covers engine & powertrain (fuel trims, timing, misfire
+counters), transmission (gear, fluid temp, torque-converter slip, solenoids),
+body systems (battery, alternator, door status), safety (wheel speeds, yaw,
+squib/seatbelt continuity), ADAS (eight ultrasonic parking sensors), climate
+(zone temps, blend doors), infotainment (GPS, cellular RSSI), in-session
+analytics (RPM histogram, fuel consumption), and per-module system health —
+every advertised field is backed by a real PID or UDS read (M6). Navigate
+with `1`–`9`, pause with `p`, export JSONL with `e`, help with `?`.
 
-### Phase 5: Polish and ergonomics 🟡
-Live data TUI, YAML profiles, structured logging, documentation
-- **Live data TUI:** ✅ Connects and initializes the adapter, polls every tab on per-panel intervals with backoff, surfaces errors, and all advertised fields are populated (M6)
-- **YAML profiles:** ✅ `profile apply` uses one adapter connection, guards the profile VIN against the vehicle, and is all-or-nothing with automatic snapshot rollback (M5)
-- **Structured logging:** ✅ Per-command session JSONL (`~/.local/share/faraday/sessions.jsonl`) + versioned audit log + TUI analytics JSONL
-- **Documentation:** 🟡 `docs/reference/AsBuilt.md` and `docs/reference/DIDs.md` now match the shipped CLI (M5); other pages still need a reconciliation pass
+### What remains is vehicle time
 
-### Phase 6: Comprehensive Hidden Diagnostic TUI ✅
+1. **Seed/key capture** (M4-S1) — replace the XOR placeholder, known-answer test
+2. **HIL rows H1–H10** (M4/M9) — write verification and rollback on the real ECU
+3. **Catalog validation** (M8) — real dumps, bit positions, checksums, 7 new modules
+4. **The ≥90%-done 1.0 gate** (M9) — unlocks automatically once 1–3 are recorded
 
-Transform `faraday-tui` from a basic 5-PID viewer into a professional multi-tab diagnostic interface covering all major vehicle systems reachable via HS-CAN and MS-CAN.
-
-#### 6.1 Multi-Tab Interface Architecture ✅
-- Tab-based navigation (number keys `1`–`9`, arrow keys)
-- Status bar with connection state, battery voltage, update rate, and data-point count
-- Context-sensitive help per tab plus the `?` full-keybinding overlay
-- Pause/resume (`p`), data reset (`r`), JSONL export (`e`)
-- Adapter `connect()` + HS-CAN initialization before the first poll (M6)
-
-#### 6.2 Engine & Powertrain Dashboard 🟡
-Standard OBD-II extensions (PIDs `0x06`–`0x62`):
-- Short/long-term fuel trim (both banks)
-- Ignition timing advance
-- O2 sensor voltages and fuel-air equivalence ratio
-- EGR commanded position and error
-- Engine fuel rate · driver demand torque · actual torque
-- Ford-specific: cylinder misfire counters · engine oil life (UDS DIDs)
-- MAF is read via PID `0x10` (M6)
-
-#### 6.3 Transmission Analytics Panel 🟠
-TCM UDS reads:
-- Current gear vs. commanded gear
-- Transmission fluid temperature
-- Torque converter slip %
-- Shift solenoid status grid (TCM DID `0xDD05`) and line pressure (`0xDD04`) populated (M6)
-
-#### 6.4 Body Systems Monitor (BCM) 🟠
-BCM UDS reads:
-- Battery voltage under load · alternator duty cycle
-- Door ajar bitmask with per-door ASCII diagram
-- Lighting circuit health (BCM DID `0x4003`) and HVAC blower speed (`0xB003`) populated (M6)
-
-#### 6.5 Safety Systems Status (ABS / RCM) 🟡
-ABS and RCM UDS reads:
-- Wheel speeds FL/FR/RL/RR
-- Yaw rate and lateral acceleration
-- Airbag squib continuity and seatbelt bitmask
-
-#### 6.6 Advanced Driver Assistance (PAM) 🟠
-PAM UDS reads:
-- Eight ultrasonic sensor distances visualized as proximity gauges
-- Backup camera status (PAM DID `0xE002`) and object detection confidence (`0xE003`) populated (M6)
-
-#### 6.7 Climate Control (HVAC) 🟡
-HVAC UDS reads:
-- Driver/passenger cabin temps (dual-zone)
-- Blend door actual vs. commanded %
-- Evaporator temp · refrigerant pressure · AC compressor load
-- Blower speed read from HVAC DID `0xB003` (M6)
-
-#### 6.8 Communication & Infotainment (APIM) 🟠
-APIM UDS reads:
-- GPS fix quality and satellite count
-- Cellular RSSI
-- Bluetooth device count (APIM DID `0xA003`) and software version string populated (M6)
-
-#### 6.9 Vehicle Analytics & History 🟡
-In-session computed from live data:
-- RPM histogram (idle / cruise / high-load bands)
-- Speed distribution
-- Estimated fuel consumption (PID `0x5E`)
-- Brake and acceleration event counts
-- Persistence to `~/.local/share/faraday/analytics.jsonl` (M6)
-
-#### 6.10 System Health Monitoring 🟠
-Cross-module status table:
-- Last response time per module
-- Consecutive timeout count
-- Per-module supply voltage (`0x4001`) and software part number (`0xF194`) columns populated round-robin (M6)
-
-#### Technical Implementation ✅
-- New `panels/` module tree inside `faraday-tui` (one file per tab)
-- Per-panel polling intervals with automatic backoff after repeated failures
-- Graceful degradation: failed panels keep their last good data, errors surface in the status bar, TUI never panics (emulator-kill tested)
-- Extended PID catalog in `faraday-core::protocol::j1979` (PIDs `0x06`–`0x62`)
-- Adapter `connect()`, all-tab background polling, error propagation, and TUI tests landed in M6
-
-**Navigation:** `1`–`9` jump to tabs · `←`/`→` cycle · `p` pause · `r` reset · `e` export · `?` help · `q` quit
+Steps, commands, and expected results for every item:
+the [validation log](docs/hardware/HARDWARE_VALIDATION_LOG.md).
 
 ## 🚨 Important Disclaimers
 
 - **Vehicle-specific:** Currently supports only Ford Fusion 2017 SEL
 - **No firmware reprogramming:** UDS Modes 34/36 are out of scope (high risk)
 - **CLI/TUI only:** No GUI planned
-- **Experimental writes:** The seed/key algorithm is unvalidated; see [SECURITY](SECURITY.md) and the residual-risk register in [docs/RELEASE_CRITERIA.md](docs/project/RELEASE_CRITERIA.md) before writing anything to a vehicle
+- **Experimental writes:** The seed/key algorithm is unvalidated; see [SECURITY](SECURITY.md) and the residual-risk register in [Release Criteria](docs/project/RELEASE_CRITERIA.md) before writing anything to a vehicle
 
 ## 🔧 Development
 
@@ -406,13 +325,16 @@ make help
 Common commands:
 
 - `make build`: Build the project (dev)
-- `make release`: Build the project (release)
+- `make build/release`: Build the project (release)
+- `make release`: Produce release artifacts (`faraday` + `faraday-emu`)
+- `make release/verify`: Release build + run check
 - `make test`: Run tests with all features
-- `make fmt`: Format code using rustfmt
-- `make clippy`: Run clippy linter
-- `make doc`: Build and open documentation
+- `make lint`: Run clippy with warnings as errors
+- `make fmt` / `make fmt/check`: Format code / verify formatting
+- `make doc`: Build documentation
+- `make emu`: Start the emulator with a symlink at `/tmp/faraday-dev`
+- `make deps`: Install build dependencies (libudev)
 - `make clean`: Clean build artifacts
-- `make check`: Check dependencies
 
 If you prefer using `cargo` directly:
 
